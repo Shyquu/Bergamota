@@ -1,6 +1,15 @@
 // The Vulkan device: set up, buffers and images, recording and submitting. (impl.h)
 
+// VK_KHR_portability_subset's feature structure and its sType are a beta
+// extension's, which vulkan_core.h declares only with this, before it
+#if defined(__APPLE__) && !defined(VK_ENABLE_BETA_EXTENSIONS)
+#define VK_ENABLE_BETA_EXTENSIONS
+#endif
 #include "impl.h"
+
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#endif
 
 namespace runtime {
 
@@ -44,9 +53,47 @@ uint32_t Impl::memory_type(uint32_t bits, VkMemoryPropertyFlags want) {
     return 0;
 }
 
+#if defined(__APPLE__)
+namespace {
+
+// volkInitialize's dlopen finds a loader only on dyld's default path, which
+// has neither Homebrew's lib folder nor an app's Frameworks; so where an app,
+// Homebrew or the Vulkan SDK put it, then MoltenVK itself, which has
+// vkGetInstanceProcAddr of its own
+VkResult load_vulkan_apple() {
+    if (volkInitialize() == VK_SUCCESS) return VK_SUCCESS;
+    static const char *const PLACES[] = {
+        "@executable_path/../Frameworks/libvulkan.1.dylib", "@executable_path/libvulkan.1.dylib",
+        "/opt/homebrew/lib/libvulkan.1.dylib", "/usr/local/lib/libvulkan.1.dylib",
+        "@executable_path/../Frameworks/libMoltenVK.dylib", "/opt/homebrew/lib/libMoltenVK.dylib",
+        "/usr/local/lib/libMoltenVK.dylib",
+    };
+    for (const char *place : PLACES) {
+        void *library = dlopen(place, RTLD_NOW | RTLD_LOCAL);
+        if (!library) continue;
+        auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(library, "vkGetInstanceProcAddr"));
+        if (!get) {
+            dlclose(library);
+            continue;
+        }
+        // kept open for as long as the program runs, as volk keeps its own
+        volkInitializeCustom(get);
+        std::fprintf(stderr, "vulkan: loaded %s\n", place);
+        return VK_SUCCESS;
+    }
+    return VK_ERROR_INITIALIZATION_FAILED;
+}
+
+} // namespace
+#endif
+
 bool Impl::init() {
     // the system's Vulkan loader, its functions through volk
+#if defined(__APPLE__)
+    if (VkResult r = load_vulkan_apple()) return fail("loading Vulkan", r);
+#else
     if (VkResult r = volkInitialize()) return fail("loading Vulkan", r);
+#endif
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "runtime";
     app.apiVersion = VK_API_VERSION_1_3;
@@ -56,6 +103,22 @@ bool Impl::init() {
     if (std::getenv("RUNTIME_VK_VALIDATION")) ici.enabledLayerCount = 1, ici.ppEnabledLayerNames = &validation;
     std::vector<const char *> wanted;
     for (const std::string &e : instance_extensions) wanted.push_back(e.c_str());
+    // a loader lists drivers that are not fully conformant (MoltenVK) only
+    // when asked to, with this extension and its flag
+    {
+        uint32_t n = 0;
+        vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
+        std::vector<VkExtensionProperties> available(n);
+        vkEnumerateInstanceExtensionProperties(nullptr, &n, available.data());
+        for (const VkExtensionProperties &e : available) {
+            if (std::string(e.extensionName) != VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) continue;
+            if (std::find_if(wanted.begin(), wanted.end(), [](const char *w) {
+                    return std::string(w) == VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
+                }) == wanted.end())
+                wanted.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+            ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+        }
+    }
     ici.enabledExtensionCount = uint32_t(wanted.size());
     ici.ppEnabledExtensionNames = wanted.data();
     if (VkResult r = vkCreateInstance(&ici, nullptr, &instance)) return fail("vkCreateInstance", r);
@@ -198,6 +261,24 @@ bool Impl::init() {
     if (api_version < VK_API_VERSION_1_3) extensions.insert(extensions.end(), std::begin(BEFORE_1_3), std::end(BEFORE_1_3));
     if (api_version < VK_API_VERSION_1_2) extensions.insert(extensions.end(), std::begin(BEFORE_1_2), std::end(BEFORE_1_2));
     if (can_present) extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    // a device that is a layer over another API (MoltenVK over Metal) names
+    // VK_KHR_portability_subset, and the spec has it enabled then
+    if (std::find(device_extensions.begin(), device_extensions.end(), "VK_KHR_portability_subset") != device_extensions.end()) {
+        extensions.push_back("VK_KHR_portability_subset");
+#if defined(__APPLE__)
+        // what the renderer uses of what such a device may not have
+        VkPhysicalDevicePortabilitySubsetFeaturesKHR subset{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR};
+        VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        query.pNext = &subset;
+        vkGetPhysicalDeviceFeatures2(physical, &query);
+        std::string lacking;
+        if (!subset.constantAlphaColorBlendFactors) lacking += " constantAlphaColorBlendFactors";
+        if (!subset.separateStencilMaskRef) lacking += " separateStencilMaskRef";
+        if (!subset.imageViewFormatSwizzle) lacking += " imageViewFormatSwizzle";
+        if (!subset.triangleFans) lacking += " triangleFans";
+        if (!lacking.empty()) std::fprintf(stderr, "vulkan: portability subset lacks%s\n", lacking.c_str());
+#endif
+    }
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &features;
     dci.queueCreateInfoCount = 1;
