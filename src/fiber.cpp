@@ -1,6 +1,17 @@
 // The game's threads' stacks (fiber.h): Windows' fibers; on Linux and
 // Android a switch of our own (x86-64, AArch64), ucontext elsewhere.
 
+// Darwin's ucontext.h refuses without _XOPEN_SOURCE, and with it MAP_ANONYMOUS
+// needs _DARWIN_C_SOURCE; both before any system header
+#if defined(__APPLE__) && defined(RUNTIME_FIBER_UCONTEXT)
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700
+#endif
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE
+#endif
+#endif
+
 #include "runtime/fiber.h"
 
 #include <cstdio>
@@ -14,7 +25,8 @@
 #include <sys/mman.h>
 #include <cstdint>
 // x86-64 (System V) and AArch64 switch with a few instructions of our own
-// (Linux, Android: Android's libc has no swapcontext); others with ucontext
+// (Linux, Android: Android's libc has no swapcontext; macOS); others with
+// ucontext
 #if (defined(__x86_64__) || defined(__aarch64__)) && !defined(RUNTIME_FIBER_UCONTEXT)
 #define FIBER_ASM 1
 #else
@@ -80,12 +92,22 @@ void Fiber::switch_from(Fiber &) { SwitchToFiber(impl_->fiber); }
 extern "C" void runtime_fiber_switch(void **from, void *to);
 extern "C" void runtime_fiber_start();
 
+// the assembly's names and directives: Mach-O (macOS) puts _ before C names
+// and has no .type or .size; ELF (Linux, Android) does not and has them
+#if defined(__APPLE__)
+#define FIBER_NAME(name) "_" #name
+#define FIBER_BEGIN(name, kind) ".globl _" #name "\n.p2align 4\n_" #name ":\n"
+#define FIBER_END(name) ""
+#else
+#define FIBER_NAME(name) #name
+#define FIBER_BEGIN(name, kind) ".globl " #name "\n.type " #name ", " kind "\n" #name ":\n"
+#define FIBER_END(name) ".size " #name ", .-" #name "\n"
+#endif
+
 #if defined(__x86_64__)
 // rbp, rbx, r12-r15, then MXCSR and the x87 control word, 8 bytes
 __asm__(".text\n"
-        ".globl runtime_fiber_switch\n"
-        ".type runtime_fiber_switch, @function\n"
-        "runtime_fiber_switch:\n"
+        FIBER_BEGIN(runtime_fiber_switch, "@function")
         "    pushq %rbp\n"
         "    pushq %rbx\n"
         "    pushq %r12\n"
@@ -107,20 +129,16 @@ __asm__(".text\n"
         "    popq %rbx\n"
         "    popq %rbp\n"
         "    ret\n"
-        ".size runtime_fiber_switch, .-runtime_fiber_switch\n"
-        ".globl runtime_fiber_start\n"
-        ".type runtime_fiber_start, @function\n"
-        "runtime_fiber_start:\n"
+        FIBER_END(runtime_fiber_switch)
+        FIBER_BEGIN(runtime_fiber_start, "@function")
         "    movq %rbx, %rdi\n"
-        "    call runtime_fiber_entry\n"
+        "    call " FIBER_NAME(runtime_fiber_entry) "\n"
         "    ud2\n"
-        ".size runtime_fiber_start, .-runtime_fiber_start\n");
+        FIBER_END(runtime_fiber_start));
 #else
 // x19-x30 (x29 the frame, x30 the return), d8-d15, then FPCR: 176 bytes
 __asm__(".text\n"
-        ".globl runtime_fiber_switch\n"
-        ".type runtime_fiber_switch, %function\n"
-        "runtime_fiber_switch:\n"
+        FIBER_BEGIN(runtime_fiber_switch, "%function")
         "    sub sp, sp, #176\n"
         "    stp x19, x20, [sp, #0]\n"
         "    stp x21, x22, [sp, #16]\n"
@@ -151,14 +169,12 @@ __asm__(".text\n"
         "    msr fpcr, x9\n"
         "    add sp, sp, #176\n"
         "    ret\n"
-        ".size runtime_fiber_switch, .-runtime_fiber_switch\n"
-        ".globl runtime_fiber_start\n"
-        ".type runtime_fiber_start, %function\n"
-        "runtime_fiber_start:\n"
+        FIBER_END(runtime_fiber_switch)
+        FIBER_BEGIN(runtime_fiber_start, "%function")
         "    mov x0, x19\n"
-        "    bl runtime_fiber_entry\n"
+        "    bl " FIBER_NAME(runtime_fiber_entry) "\n"
         "    brk #0\n"
-        ".size runtime_fiber_start, .-runtime_fiber_start\n");
+        FIBER_END(runtime_fiber_start));
 #endif
 
 struct Fiber::Impl {
