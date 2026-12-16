@@ -366,9 +366,24 @@ void comparisons_are_not_writes() {
     CHECK(sync_before(kept, "RETURN();") == "#define SYNC_OUT() do { ctx->r[2] = reg2_; } while (0)");
 }
 
+// an argument as long as libc++'s format buffer (256), or a multiple of it,
+// with literal text after it: libc++ 20.1 wrote that text past the end of
+// its stack buffer (see emit in scope.h)
+void emit_takes_arguments_of_any_length() {
+    for (size_t length = 0; length <= 1100; length++) {
+        for (size_t before : {0, 7, 300}) {
+            std::string out(before, 'p');
+            std::string argument(length, 'x');
+            codegen::emit(out, "#define SYNC_IN() do {{ {} }} while (0)", argument);
+            CHECK(out == std::string(before, 'p') + "#define SYNC_IN() do { " + argument + " } while (0)\n");
+        }
+    }
+}
+
 } // namespace
 
 int main() {
+    emit_takes_arguments_of_any_length();
     multiple_transfers_check_one_page_for_all_their_words();
     functions_say_what_they_were_made_from();
     overlapping_code_is_cut_into_pieces();

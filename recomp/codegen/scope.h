@@ -22,9 +22,22 @@ namespace recomp::codegen {
 
 // writeln! into a string: the format strings are Rust's, which std::format
 // reads the same way for what they use ({}, {:X}, {:08X}, {:03}, {{ and }})
+//
+// libc++ before 23 (Apple clang 17 ships 20.1) overruns the 256-byte stack
+// buffer behind format_to(back_inserter(string)): when an argument's text
+// fills that buffer exactly (a length that is a multiple of 256), the
+// literal characters after it are written past its end, and the stack
+// protector aborts. std::format grows its own buffer instead, so there it
+// formats into a string and appends that. libstdc++ and newer libc++ take
+// the direct path. 20.1 is known bad and 23.1 known good; 21 and 22 were not
+// tried, so they take the safe path too.
 template <class... Args>
 inline void emit(std::string &out, std::format_string<Args...> format, Args &&...args) {
+#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 230000
+    out += std::format(format, std::forward<Args>(args)...);
+#else
     std::format_to(std::back_inserter(out), format, std::forward<Args>(args)...);
+#endif
     out.push_back('\n');
 }
 
