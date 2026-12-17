@@ -366,27 +366,52 @@ def carry_over(objects, names, reference, game, out, log):
     sys.path.insert(0, SDK)
     import addresses  # noqa: E402
 
+    reference_folder, game_folder = reference, game
     reference, target = addresses.Program(reference), addresses.Program(game)
     used = {o: needs(o, names) for o in objects}
     functions = set().union(*(f for f, _, _ in used.values()))
     words = set().union(*(w for _, w, _ in used.values()))
     mapping = addresses.map_addresses(reference, target, sorted(functions), sorted(words))
+    # a module's functions, by their offset in its .cro: looked up the same
+    # way in this game's copy of the module, when both updates hold it
+    renamed, module_names = {}, set().union(*(m for _, _, m in used.values()))
+    for name in sorted(module_names):
+        m = re.fullmatch(r"(r|rt|f|t)_(\w+)_([0-9A-Fa-f]{8})", name)
+        if not m:
+            continue
+        files = addresses.module_file(reference_folder, m.group(2)), addresses.module_file(game_folder, m.group(2))
+        if not all(files):
+            continue
+        thumb = 1 if m.group(1) in ("rt", "t") else 0
+        found = addresses.map_function(addresses.Module(files[0]), addresses.Module(files[1]),
+                                       int(m.group(3), 16) | thumb)
+        if found is not None:
+            renamed[name] = f"{m.group(1)}_{m.group(2)}_{found & ~1:08X}"
     kept = []
     for o in objects:
         f, w, m = used[o]
-        missing = [f"0x{a:08X}" for a in sorted(f | w) if mapping[a] is None] + sorted(m)
+        missing = [f"0x{a:08X}" for a in sorted(f | w) if mapping[a] is None] + sorted(n for n in m if n not in renamed
+                                                                                       and not n.startswith("__slot_"))
         if missing:
             log(f"{os.path.basename(o)}: off for this game, not found there: {' '.join(missing[:6])}"
                 + (" ..." if len(missing) > 6 else ""))
         else:
             kept.append(o)
+            here = sorted(n for n in m if n in renamed and renamed[n] != n)
+            if here:
+                run([tool("llvm-objcopy"), *[f"--redefine-sym={n}={renamed[n]}" for n in here], o])
     with open(os.path.join(out, "addresses.txt"), "w", encoding="utf-8") as f:
         f.write("# the code's game addresses (from the reference) and where they are in this game\n")
         for a in sorted(mapping):
             f.write(f"0x{a:08X} " + (f"0x{mapping[a]:08X}" if mapping[a] is not None else "none") + "\n")
+        for n in sorted(renamed):
+            f.write(f"{n} {renamed[n]}\n")
     moved = sum(1 for a, b in mapping.items() if b is not None and a != b)
     log(f"{len(mapping)} game addresses, {moved} elsewhere in this game, "
         f"{sum(b is None for b in mapping.values())} not found")
+    if module_names:
+        log(f"{len(renamed)} of {len([n for n in module_names if not n.startswith('__slot_')])} module functions found "
+            f"in this game's modules, {sum(1 for n in renamed if renamed[n] != n)} elsewhere")
     return kept, {a: b for a, b in mapping.items() if b is not None}
 
 

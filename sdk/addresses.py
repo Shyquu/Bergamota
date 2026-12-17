@@ -82,6 +82,26 @@ class Program:
         return [(rodata, rodata + rodata_size), (data, data + data_size)]
 
 
+class Module(Program):
+    """a module (a CRO) as one segment, its offsets as its addresses: the
+    names f_<Module>_XXXXXXXX and r_<Module>_XXXXXXXX use offsets from
+    where it loads, which is where its file starts"""
+
+    def __init__(self, path):
+        self.bytes = open(path, "rb").read()
+        self.segments = [(0, 0, len(self.bytes))]
+        self.text = self.segments[0]
+
+
+def module_file(folder, name):
+    """the module's .cro in an update (or program) unpacked: its romfs/, as
+    3dstool or ctrtool leave it; None when that update does not hold it"""
+    for path in (os.path.join(folder, "romfs", name + ".cro"), os.path.join(folder, "RomFS", name + ".cro")):
+        if os.path.exists(path):
+            return path
+    return None
+
+
 def arm_pattern(program, address, count):
     """(value, mask) words of count ARM instructions from address"""
     out = []
