@@ -153,8 +153,10 @@ int main(int argc, char **argv) {
     // the modules loaded, for the single screen's scene
     std::mutex modules_lock;
     std::set<std::string> modules;
+    const uint64_t *blanks_so_far = nullptr; // the services' count, once there are services
     auto told = [&](const std::string &name, uint32_t base) {
-        std::printf("module %s %s 0x%08X\n", name.c_str(), base ? "at" : "gone from", base);
+        std::printf("module %s %s 0x%08X (blank %llu)\n", name.c_str(), base ? "at" : "gone from", base,
+                    (unsigned long long)(blanks_so_far ? *blanks_so_far : 0));
         std::lock_guard g(modules_lock);
         if (base) modules.insert(name);
         else modules.erase(name);
@@ -181,6 +183,7 @@ int main(int argc, char **argv) {
         }
     }
     Services &handlers = *session.services;
+    blanks_so_far = &handlers.vblanks;
     std::printf("program %016llX, %zu functions, %zu modules, %u MiB\n", (unsigned long long)exheader.program_id,
                 library.entry_count(), library.module_count(), exheader.app_bytes >> 20);
     // the runtime's own renderer (docs/vulkan-renderer.md); RUNTIME_RENDERER=sketch:
@@ -616,9 +619,11 @@ int main(int argc, char **argv) {
         for (auto [id, spent] : system.profile.by_thread) threads.push_back({spent, id});
         std::sort(threads.rbegin(), threads.rend());
         for (size_t i = 0; i < threads.size() && i < 8 && threads[i].first > 0.1; i++) {
-            Thread &t = system.kernel.thread(threads[i].second);
-            std::printf("  thread %u: code %.1f s, priority 0x%02X, core %d, entry 0x%08X\n", t.id, threads[i].first, t.priority,
-                        t.core, t.entry);
+            // an ended thread's record may be gone (kernel.h, thread_if)
+            const Thread *t = system.kernel.thread_if(threads[i].second);
+            if (!t) std::printf("  thread %u: code %.1f s, ended\n", threads[i].second, threads[i].first);
+            else std::printf("  thread %u: code %.1f s, priority 0x%02X, core %d, entry 0x%08X\n", t->id, threads[i].first,
+                             t->priority, t->core, t->entry);
         }
     }
     for (auto &[key, spent] : handlers.time_spent) {
