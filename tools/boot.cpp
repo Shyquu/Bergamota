@@ -15,7 +15,8 @@
 //   RUNTIME_SHOTS=folder    both screens every RUNTIME_SHOT_EVERY frames (100)
 //   RUNTIME_USAGE=file      the commands asked for, as ZAKURO_USAGE writes them
 //   RUNTIME_PORT=name=n,... words of the decomp's port_ variables set once it loads
-//                           (port_no_ghosting=1), as the player sets them
+//                           (port_no_ghosting=1), as the player sets them; name=n@b:
+//                           set at vertical blank b instead (a port's UI writing it)
 //   RUNTIME_PEEK=name:bytes:blank,...  that many bytes of the decomp's port_ variable
 //                           written to peek-<name>-<blank>.bin (in RUNTIME_SHOTS, else
 //                           here) once the game reaches that vertical blank
@@ -187,7 +188,13 @@ int main(int argc, char **argv) {
     const ExHeader &exheader = session.exheader;
     Library &library = session.library;
     System &system = *session.system;
-    // RUNTIME_PORT: the port's variables, as the player's overlay sets them
+    // RUNTIME_PORT: the port's variables, as the player's overlay sets them;
+    // those with @blank written when the game reaches it
+    struct PortWrite {
+        uint32_t address, value;
+        uint64_t blank;
+    };
+    std::vector<PortWrite> port_writes;
     if (const char *port = env("RUNTIME_PORT"); port && session.decomp) {
         std::string list = port;
         for (size_t at = 0; at < list.size();) {
@@ -195,8 +202,13 @@ int main(int argc, char **argv) {
             if (eq < end) {
                 std::string name = list.substr(at, eq - at);
                 auto it = session.decomp->symbols.find(name);
-                if (it != session.decomp->symbols.end()) system.memory.write32(it->second, uint32_t(std::stoul(list.substr(eq + 1, end - eq - 1))));
-                else std::printf("RUNTIME_PORT: no %s in the decomp\n", name.c_str());
+                std::string value = list.substr(eq + 1, end - eq - 1);
+                size_t at_blank = value.find('@');
+                if (it == session.decomp->symbols.end()) std::printf("RUNTIME_PORT: no %s in the decomp\n", name.c_str());
+                else if (at_blank != std::string::npos)
+                    port_writes.push_back({it->second, uint32_t(std::stoul(value.substr(0, at_blank), nullptr, 0)),
+                                           std::stoull(value.substr(at_blank + 1))});
+                else system.memory.write32(it->second, uint32_t(std::stoul(value, nullptr, 0)));
             }
             at = end + 1;
         }
@@ -576,6 +588,9 @@ int main(int argc, char **argv) {
     bool went_on = system.run([&] {
         states();
         if (state_failed) return true;
+        for (PortWrite &w : port_writes) {
+            if (w.blank && handlers.vblanks >= w.blank) system.memory.write32(w.address, w.value), w.blank = 0;
+        }
         peek();
         wav_take();
         if (!cheats_on.empty() && handlers.vblanks != cheat_blank) {
