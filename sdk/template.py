@@ -22,7 +22,7 @@ def port_toml(name, about, games):
     lines = [f"# {name}'s port (Bergamota's docs/porting.md): its games for the launcher,",
              "# its native code and its package.",
              f'name = "{name}"',
-             f'player = "{name}Game"           # the player as the package names it (game/<player>.exe)',
+             f'player = "{name}Game"           # the player as the package names it (game/<player>, .exe on Windows)',
              f'about = "{about}"',
              f"sdk = {SDK_VERSION}                          # the SDK version the port is written for",
              "",

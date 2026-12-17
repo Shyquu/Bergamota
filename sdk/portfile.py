@@ -227,10 +227,10 @@ class Port:
         self.name = t.get("name", "")
         if not self.name or not re.fullmatch(r"[A-Za-z0-9 _.-]+", self.name):
             raise PortError("port.toml: name is needed, letters, digits, spaces, '.', '_' or '-' "
-                            "(the launcher's folder in %APPDATA% and the package are named after it)")
+                            "(the launcher's data folder and the package are named after it)")
         self.player = t.get("player", "")
         if not self.player:
-            raise PortError("port.toml: player is needed: the player's name in the package (game/<player>.exe)")
+            raise PortError("port.toml: player is needed: the player's name in the package (game/<player>, .exe on Windows)")
         self.about = t.get("about", "")
         self.sdk = t.get("sdk", SDK_VERSION)
         if not isinstance(self.sdk, int) or self.sdk > SDK_VERSION:

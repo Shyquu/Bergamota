@@ -22,7 +22,7 @@ game; what is one game's goes into its port.
 | `frontend/` | host code for a UI of the port's own over the game (optional) | the player, built in |
 | `packaging/README.md` | the README players get | `port.py package` |
 | `packaging/THIRD_PARTY.md` | the port's own third-party notices (optional) | `port.py package` |
-| `packaging/package.ps1`, `tools/port.py` | thin wrappers over Bergamota's `sdk/port.py` | you |
+| `packaging/package.ps1` (Windows), `packaging/package.sh` (macOS, Linux), `tools/port.py` | thin wrappers over Bergamota's `sdk/port.py` | you |
 | `extracted/`, `build/`, `dist/` | made from the game or for it: never committed | |
 
 Nothing derived from a game goes into a port's repository: no code, no
@@ -279,7 +279,7 @@ the game's is in the port or the package.
 
 ## The package
 
-`port.py package` (or `pwsh packaging/package.ps1 [-Runtime <checkout>]`)
+`port.py package` (or `pwsh packaging/package.ps1 [-Runtime <checkout>]`, `sh packaging/package.sh [version]`)
 builds the runtime in Release (in `--runtime-build`, its `build/` by
 default) with the port's UI, then lays out `dist/<Name>/`:
 

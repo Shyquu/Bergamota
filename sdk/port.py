@@ -25,7 +25,9 @@ of its name; the port's first by default.
 
 The game's files come from the port's launcher: set the game up once with
 <runtime>/build/launcher --port <port>/port.toml (it keeps the dump and the
-update, and unpacks the update into %APPDATA%\\<Name>\\<title id>\\update).
+update, and unpacks the update into its data folder: %APPDATA%\\<Name>\\<title id>\\update on
+Windows, ~/Library/Application Support/<Name>/<title id>/update on macOS,
+$XDG_DATA_HOME/<Name>/<title id>/update elsewhere).
 An update unpacked by hand into the port's extracted/ (any folder name; its
 exheader says whose it is) is found too. --rom, --update (the update's .cia)
 and --unpacked (the update unpacked) give them for the game picked.
@@ -390,7 +392,7 @@ def main():
 
     p = commands.add_parser("new", help="a new port from the template")
     p.add_argument("folder")
-    p.add_argument("--name", required=True, help="the port's name (its launcher, its folder in %%APPDATA%%)")
+    p.add_argument("--name", required=True, help="the port's name (its launcher, its data folder)")
     p.add_argument("--game", action="append", default=[], help="<title id>[:<name>], once per game")
     p.add_argument("--about", default="", help="a line on what the port is")
     command("check", "what port.toml says, and what is set up here")

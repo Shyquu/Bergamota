@@ -82,10 +82,17 @@ class BuildError(Exception):
     pass
 
 
+# where a package manager keeps LLVM off the PATH: Homebrew's llvm and lld
+# are keg-only on macOS (and lld is a formula of its own)
+KEGS = [os.path.join(prefix, "opt", keg, "bin") for prefix in ("/opt/homebrew", "/usr/local")
+        for keg in ("llvm", "lld")] if sys.platform == "darwin" else []
+
+
 def tool(name):
-    for candidate in (os.path.join(LLVM, name + ".exe"), os.path.join(LLVM, name)):
-        if LLVM and os.path.exists(candidate):
-            return candidate
+    for folder in [LLVM] + KEGS:
+        for candidate in (os.path.join(folder, name + ".exe"), os.path.join(folder, name)):
+            if folder and os.path.exists(candidate):
+                return candidate
     return name
 
 
@@ -94,7 +101,7 @@ def run(command):
         result = subprocess.run(command, capture_output=True, text=True)
     except FileNotFoundError:
         raise BuildError(f"{command[0]} not found: LLVM (clang, ld.lld, llvm-nm, llvm-objcopy) is needed, "
-                         "on the PATH or in LLVM_BIN")
+                         "on the PATH or in LLVM_BIN" + (" (macOS: brew install llvm lld)" if KEGS else ""))
     if result.returncode:
         raise BuildError(f"{' '.join(os.path.basename(c) for c in command[:2])} failed:\n{result.stdout}{result.stderr}")
     return result.stdout
