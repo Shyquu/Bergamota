@@ -53,6 +53,11 @@
 //                           then), in RUNTIME_UI_FONT (a .ttf) and RUNTIME_UI_ART (its
 //                           pictures' folder) if given
 //                           Scene changes printed as the player does
+//   RUNTIME_MEMHASH=f,...   with RUNTIME_FRAMES: at those frames, a hash of FCRAM (the
+//                           game's code, heap and modules), the GPU's thread held, as
+//                           "memhash <frame> fcram <hash>", and one per MiB in
+//                           memhash-<frame>.txt (in RUNTIME_SHOTS, else here), to tell
+//                           a game that drifts from a picture that does
 
 #include "runtime/decomp.h"
 #include "runtime/fs.h"
@@ -127,6 +132,13 @@ int main(int argc, char **argv) {
     }
     uint64_t frames = env("RUNTIME_FRAMES") ? std::stoull(env("RUNTIME_FRAMES")) : 0;
     uint64_t shot_every = env("RUNTIME_SHOT_EVERY") ? std::stoull(env("RUNTIME_SHOT_EVERY")) : 100;
+    // RUNTIME_MEMHASH=f,...: the frames whose memory is hashed (with RUNTIME_FRAMES)
+    std::set<uint64_t> memhash_at;
+    if (const char *list = env("RUNTIME_MEMHASH")) {
+        std::stringstream in(list);
+        for (std::string item; std::getline(in, item, ',');)
+            if (!item.empty()) memhash_at.insert(std::stoull(item));
+    }
     Config config;
     config.virtual_clock = frames != 0;
     if (replay_path) config.boot_clock_ms = replay.clock;
@@ -452,6 +464,38 @@ int main(int argc, char **argv) {
         wav_values += fresh;
         wav_taken = handlers.audio.made;
     };
+    // RUNTIME_MEMHASH: FCRAM hashed whole and a MiB at a time (FNV-1a over
+    // 64-bit words), with the GPU's thread held so nothing writes meanwhile
+    auto memhash = [&](uint64_t at) {
+        auto hash = [](const uint8_t *p, size_t n) {
+            uint64_t h = 0xCBF29CE484222325ull;
+            for (size_t i = 0; i + 8 <= n; i += 8) {
+                uint64_t w;
+                std::memcpy(&w, p + i, 8);
+                h = (h ^ w) * 0x100000001B3ull;
+            }
+            return h;
+        };
+        auto work = [&] {
+            const size_t size = system.memory.fcram_size(), chunk = 1u << 20;
+            const uint8_t *base = system.memory.host(runtime::map::FCRAM_PADDR, uint32_t(size));
+            if (!base) return;
+            const std::string dir = shots_dir ? shots_dir : ".";
+            std::ofstream out(dir + "/memhash-" + std::to_string(at) + ".txt");
+            uint64_t whole = 0xCBF29CE484222325ull;
+            for (size_t o = 0; o < size; o += chunk) {
+                const uint64_t h = hash(base + o, std::min(chunk, size - o));
+                whole = (whole ^ h) * 0x100000001B3ull;
+                char line[64];
+                std::snprintf(line, sizeof line, "%08zX %016llX\n", size_t(runtime::map::FCRAM_PADDR + o), (unsigned long long)h);
+                out << line;
+            }
+            std::printf("memhash %llu fcram %016llX (blank %llu)\n", (unsigned long long)at, (unsigned long long)whole,
+                        (unsigned long long)handlers.vblanks);
+        };
+        if (async) async->locked(work);
+        else work();
+    };
     bool went_on = system.run([&] {
         peek();
         wav_take();
@@ -475,6 +519,11 @@ int main(int argc, char **argv) {
             if (in.tx >= 0) handlers.input.touch = std::make_pair(uint16_t(in.tx), uint16_t(in.ty));
             handlers.tick(system);
             take_frames();
+            if (!memhash_at.empty() && handlers.vblanks >= *memhash_at.begin()) {
+                const uint64_t at = *memhash_at.begin();
+                memhash_at.erase(memhash_at.begin());
+                memhash(at);
+            }
 #ifdef RUNTIME_VULKAN
             // RUNTIME_RESCALE=frame:n: the resolution changed to n at that frame, as the player may
             if (vulkan && env("RUNTIME_RESCALE")) {
