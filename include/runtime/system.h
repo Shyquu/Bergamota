@@ -17,6 +17,7 @@
 #include <string>
 
 #include <memory>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -76,6 +77,15 @@ public:
     void hold_clock(uint64_t nanos) { boot_ += nanos; }
 
     const Config &config() const { return config_; }
+
+    // save states (state.h): quiet when every thread's whole state is in
+    // its context, each having last left at a syscall in the game's code
+    // and none in the middle of a slice; between two of run()'s turns
+    bool quiet();
+    // the memory, the kernel, the clock and the system's own; loading drops
+    // every fiber, and each thread goes on from its context (the rest of the
+    // functions it was in, in the interpreter, until they return)
+    void state(class Archive &a);
 
     // why run() could not go on, when it could not
     const std::string &error() const { return error_; }
@@ -139,6 +149,7 @@ private:
     std::unique_ptr<Fiber> main_fiber_;
     std::unordered_map<ThreadId, std::unique_ptr<Fiber>> fibers_;
     Fiber *running_ = nullptr; // the fiber switched to last
+    std::set<ThreadId> mid_slice_; // threads that last left at a slice's end
     Back back_ = Back::Yield;
     double svc_time_ = 0; // of the fiber's turn, taken off the code's
 

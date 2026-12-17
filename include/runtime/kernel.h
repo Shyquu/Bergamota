@@ -67,6 +67,7 @@ struct Semaphore {
 // the 3DS's futex: threads park on a guest address until someone signals it
 struct AddressArbiter {
     std::vector<std::pair<ThreadId, uint32_t>> waiters;
+    template <class A> void state(A &a) { a(waiters); }
 };
 
 struct SharedMemory {
@@ -75,17 +76,20 @@ struct SharedMemory {
     uint32_t size;
     uint32_t paddr; // the physical memory behind it
     std::optional<uint32_t> mapped_at;
+    template <class A> void state(A &a) { a(name)(address)(size)(paddr)(mapped_at); }
 };
 
 // the game's end of a connection to a service
 struct ClientSession {
     std::string service;
     uint32_t subhandle;
+    template <class A> void state(A &a) { a(service)(subhandle); }
 };
 
 // a named port the game connects to (srv:)
 struct ClientPort {
     std::string name;
+    template <class A> void state(A &a) { a(name); }
 };
 
 struct ThreadObject {
@@ -124,6 +128,15 @@ struct Thread {
     WaitSyscall wait_syscall = WaitSyscall::None;
     // set when the wait ended: the object's index, or nullopt for a timeout
     std::optional<std::optional<uint32_t>> wait_result;
+
+    // save states: the registers, not the context's host pointers (the
+    // kernel sets them again)
+    template <class A> void state(A &a) {
+        Context &c = context;
+        a(id)(priority)(entry)(core)(status)(tls)(c.r)(c.n)(c.z)(c.c)(c.v)(c.q)(c.thumb)(c.ge)(c.exclusive)(c.budget);
+        a(c.exit)(c.svc)(c.depth)(c.exclusive_address)(c.tls)(vfp)(fpscr);
+        a(wait_objects)(wait_all)(wakeup_at)(wait_address)(wait_syscall)(wait_result);
+    }
 };
 
 // what the kernel needs from the rest of the runtime
@@ -199,10 +212,14 @@ public:
 
     bool exited() const { return exited_; }
 
+    // save states (state.h): every thread, object and handle
+    void state(class Archive &a);
+
 private:
     struct Slot {
         KObject object;
         uint32_t refcount = 0;
+        template <class A> void state(A &a) { a(object)(refcount); }
     };
 
     void add_ref(ObjectId id);

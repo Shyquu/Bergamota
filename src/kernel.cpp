@@ -3,6 +3,8 @@
 
 #include "runtime/kernel.h"
 
+#include "runtime/state.h"
+
 #include <algorithm>
 
 namespace runtime {
@@ -396,6 +398,29 @@ std::optional<ThreadId> Kernel::resolve_thread(Handle handle) {
         return t->id;
     }
     return std::nullopt;
+}
+
+void Kernel::state(Archive &a) {
+    a.mark("kernel");
+    uint64_t count = threads_.size();
+    a(count);
+    if (a.loading) {
+        threads_.clear();
+        threads_.resize(a.ok() ? count : 0);
+    }
+    for (auto &t : threads_) {
+        uint8_t kept = t != nullptr;
+        a(kept);
+        if (a.loading && kept) t = std::make_unique<Thread>();
+        if (!kept) continue;
+        a(*t);
+        if (a.loading) {
+            t->context.vfp = t->vfp;
+            t->context.fpscr = &t->fpscr;
+            hooks_.prepare(t->context);
+        }
+    }
+    a(live_)(thread_refs_)(to_let_go_)(threads_let_go_)(current_)(slots_)(free_)(handles_)(next_handle_)(pulsed_)(exited_);
 }
 
 } // namespace runtime

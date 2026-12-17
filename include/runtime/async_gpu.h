@@ -42,6 +42,7 @@ public:
                      uint32_t format) override;
     void sync(uint32_t paddr, uint32_t size) override;
     bool deferred() const override { return true; }
+    void state(class Archive &a) override;
     void take_interrupts(std::vector<uint8_t> &out) override;
     void after(uint8_t interrupt) override;
     void vblank() override;

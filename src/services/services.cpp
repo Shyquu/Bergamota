@@ -4,6 +4,9 @@
 
 #include "runtime/services.h"
 
+#include "runtime/aac.h"
+#include "runtime/state.h"
+
 #include "runtime/fs.h"
 #include "runtime/shared_font.h"
 
@@ -415,6 +418,21 @@ bool Services::online(System &, CommandBuffer &b, const std::string &service) {
     b.reply(command);
     for (uint32_t i = 2; i < 8; i++) b.set(i, 0);
     return true;
+}
+
+void Services::state(Archive &a) {
+    a.mark("services");
+    uint64_t program = program_id_;
+    a(program);
+    if (a.loading && a.ok() && program != program_id_) a.error = "the state is another game's";
+    a(input.buttons)(input.circle_x)(input.circle_y)(input.touch)(pictures)(vblanks)(dsp_frames)(dsp_dropped);
+    a(notification_semaphore_)(apt_lock_)(apt_notification_)(apt_parameter_event_)(shared_font_)(parameter_);
+    a(library_applet_)(capture_info_)(cpu_time_limit_)(dsp_)(copies_)(gsp_)(gsp_finished_)(hid_)(y2r_);
+    a.mark("modules");
+    a(cro);
+    a.mark("audio");
+    a(audio);
+    if (a.loading && dsp_.aac) dsp_.aac->reset();
 }
 
 } // namespace runtime

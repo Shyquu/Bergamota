@@ -22,6 +22,8 @@
 
 namespace runtime {
 
+class Archive;
+
 class Fs {
 public:
     // user: where saves and extra data are (Zakuro's data folder/user)
@@ -41,6 +43,11 @@ public:
 
     // fs:USER, FSFile and FSDirectory
     bool handle(System &system, Thread &thread, CommandBuffer &b, const std::string &service, uint32_t subhandle);
+
+    // save states (state.h): the archives, files and directories open; a
+    // file as the image it is in or the path under the user folder, so a
+    // state loads with the game and the user folder anywhere
+    void state(runtime::Archive &a);
     // RUNTIME_FS_LOG=1: each read printed with this count (the DSP frames
     // made, so reads line up with RUNTIME_DSP_LOG's voices); set by the session
     const uint64_t *frames = nullptr;

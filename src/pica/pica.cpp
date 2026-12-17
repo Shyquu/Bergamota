@@ -4,6 +4,7 @@
 
 #include "runtime/pica.h"
 #include "runtime/memory.h"
+#include "runtime/state.h"
 
 #include <algorithm>
 #include <bit>
@@ -105,6 +106,20 @@ void Pica::framebuffer(uint32_t screen, uint32_t index, uint32_t left, uint32_t,
     write_register(base + 0x90, stride);
     write_register(base + 0x70, format);
     write_register(base + 0x78, index & 1);
+}
+
+void Pica::state(Archive &a) {
+    a.mark("gpu");
+    // the renderer's buffers: back to memory before it is saved, or taken
+    // from it again once it is loaded (marked stale now, read when next used)
+    if (backend) {
+        backend->sync(map::VRAM_PADDR, map::VRAM_SIZE, a.loading);
+        backend->sync(map::FCRAM_PADDR, uint32_t(memory.fcram_size()), a.loading);
+    }
+    a(regs)(vertex_shader)(geometry_shader)(fixed_attributes)(light_tables)(proctex_tables)(fog_table)(screens);
+    a(external_)(fixed_words_)(fixed_count_)(immediate_)(immediate_next_)(immediate_vertices_)(jump_)(jump_address_)(jump_size_);
+    a(vblanks); // the frames' numbers
+    if (a.loading) tables_version++;
 }
 
 void Pica::sync(uint32_t paddr, uint32_t size) {

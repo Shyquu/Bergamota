@@ -8,7 +8,9 @@
 #define RUNTIME_SESSION_H
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <set>
 #include <string>
@@ -70,6 +72,28 @@ public:
     // the enabled ones run once, between two of the game's slices; the
     // library checks the code again when one wrote into it
     CheatRun run_cheats(const std::vector<bool> &on, uint32_t buttons);
+
+    // save states (state.h, docs/save-states.md): the whole machine as
+    // bytes, between two of the system's turns (run()'s stop) when it is
+    // quiet (System::quiet), the GPU's state through services->gpu. The
+    // header ties them to this game's program, library, decomp and mods;
+    // loading refuses others, saying which. false with why in error
+    bool save_state(std::vector<uint8_t> &out, std::string &error);
+    bool load_state(const std::vector<uint8_t> &in, std::string &error);
+    // a state's file, under the user folder: states/<program id>/<name>.state
+    std::filesystem::path state_file(const std::string &name) const;
+
+private:
+    // what a state is tied to: hashes of the program, the library's file,
+    // the decomp's files and the mods on (the files hashed when first needed)
+    struct Identity {
+        uint64_t program = 0, code = 0, library = 0, decomp = 0, mods = 0;
+    };
+    Identity identity();
+    Identity identity_;
+    // the library's and decomp's hashes, made on a thread of their own from
+    // open on (the library is large): ready by the time anyone saves
+    std::shared_future<std::pair<uint64_t, uint64_t>> files_hash_;
 };
 
 } // namespace runtime

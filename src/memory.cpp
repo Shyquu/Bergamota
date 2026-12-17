@@ -4,6 +4,8 @@
 
 #include "runtime/memory.h"
 
+#include "runtime/state.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -529,6 +531,24 @@ void memory_syscall(Memory &memory, Kernel &kernel, Thread &thread, uint32_t num
     default:
         c.r[0] = result::NOT_IMPLEMENTED;
     }
+}
+
+void Memory::state(Archive &a) {
+    a.mark("memory");
+    a.pages(fcram_.data(), fcram_.size());
+    a.pages(vram_.data(), vram_.size());
+    a.pages(dsp_.data(), dsp_.size());
+    a.pages(axi_.data(), axi_.size());
+    a(allocated_)(regions_)(linear_base)(heap_top);
+    std::map<uint32_t, Mapping> mappings = mappings_;
+    a(mappings);
+    if (!a.loading || !a.ok()) return;
+    std::fill(read_.begin(), read_.end(), nullptr);
+    std::fill(write_.begin(), write_.end(), nullptr);
+    std::fill(cpu_read_.begin(), cpu_read_.end(), nullptr);
+    std::fill(cpu_write_.begin(), cpu_write_.end(), nullptr);
+    mappings_.clear();
+    for (const auto &[base, m] : mappings) map(m.base, m.paddr, m.size, m.permission, m.state);
 }
 
 } // namespace runtime

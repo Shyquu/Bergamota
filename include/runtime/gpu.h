@@ -67,6 +67,10 @@ struct Gpu {
     // the frames since the last call, oldest first: false when none is
     // left. any thread may ask
     virtual bool next_frame(Frame &) { return false; }
+    // save states (state.h), the GPU's queue empty: its registers, shaders
+    // and tables; saving writes the renderer's buffers back to memory first,
+    // loading has it take them from memory again
+    virtual void state(class Archive &) {}
 };
 
 class NullGpu : public Gpu {

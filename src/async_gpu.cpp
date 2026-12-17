@@ -2,6 +2,8 @@
 
 #include "runtime/async_gpu.h"
 
+#include "runtime/state.h"
+
 #include <chrono>
 #include <cstdlib>
 #include <string>
@@ -175,6 +177,17 @@ void AsyncGpu::framebuffer(uint32_t screen, uint32_t index, uint32_t left, uint3
 
 // memory a service or a DMA is about to use: everything queued before it
 // done, then brought down
+void AsyncGpu::state(Archive &a) {
+    // the queue empty and the GPU's thread held: the inner GPU's state, and
+    // the interrupts done that the game has not taken yet
+    drain();
+    std::lock_guard g(gpu_);
+    inner_.state(a);
+    std::lock_guard q(lock_);
+    a(done_)(blank_);
+    lists_.clear();
+}
+
 void AsyncGpu::sync(uint32_t paddr, uint32_t size) {
     drain();
     std::lock_guard g(gpu_);

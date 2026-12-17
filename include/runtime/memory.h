@@ -128,6 +128,10 @@ public:
     // accesses to unmapped addresses, counted per address
     const std::map<uint32_t, uint32_t> &faults() const { return faults_; }
 
+    // save states (state.h): the contents, the allocator and the mappings;
+    // loading maps them again, the renderer's guards kept
+    void state(class Archive &a);
+
     uint32_t linear_base = map::LINEAR_VADDR;
     uint32_t heap_top = map::HEAP_VADDR;
 

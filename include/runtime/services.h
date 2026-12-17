@@ -103,6 +103,10 @@ public:
     // answers a request: SendSyncRequest's hook
     void request(System &system, Thread &thread, const std::string &service, uint32_t subhandle);
 
+    // save states (state.h): every service's state, the module loader's and
+    // the DSP's voices (its AAC decoder starts again); not fs, nor the GPU
+    void state(class Archive &a);
+
     // the commands a game made that nothing answers yet, counted
     const std::map<std::pair<std::string, uint32_t>, uint32_t> &unimplemented() const { return unimplemented_; }
     // every command asked for, by service: what ZAKURO_USAGE counts
@@ -115,6 +119,7 @@ private:
         uint32_t sender, destination, signal;
         std::vector<uint8_t> buffer;
         std::optional<ObjectId> object;
+        template <class A> void state(A &a) { a(sender)(destination)(signal)(buffer)(object); }
     };
 
     bool srv(System &, CommandBuffer &);
@@ -162,6 +167,9 @@ private:
         uint64_t next_frame = 0;
         // its AAC decoder, kept between requests (aac.h)
         std::shared_ptr<AacDecoder> aac;
+        template <class A> void state(A &a) {
+            a(loaded)(running)(semaphore_event)(interrupt_events)(semaphore_mask)(semaphore_value)(pipes)(next_frame);
+        }
     } dsp_;
     // an answer of the AAC decoder's to a request on the binary pipe
     std::vector<uint8_t> dsp_aac(System &, const std::vector<uint8_t> &request);
@@ -179,6 +187,7 @@ private:
         std::optional<std::pair<uint32_t, uint32_t>> waiting[2];
         bool held = false;
         uint64_t next_vblank = 0;
+        template <class A> void state(A &a) { a(shared)(event)(waiting)(held)(next_vblank); }
     } gsp_;
     // hid: its shared block, its five events, where its rings are
     struct Hid {
@@ -187,6 +196,9 @@ private:
         uint32_t previous = 0, pad = 0, touch = 0, accelerometer = 0, gyroscope = 0;
         uint32_t accelerometer_users = 0, gyroscope_users = 0;
         uint64_t reset[4][2]{};
+        template <class A> void state(A &a) {
+            a(shared)(events)(previous)(pad)(touch)(accelerometer)(gyroscope)(accelerometer_users)(gyroscope_users)(reset);
+        }
     } hid_;
     // y2r: how it converts, its buffers, its end event
     struct Y2rBuffer {
@@ -199,6 +211,9 @@ private:
         Y2rBuffer y, u, v, yuyv, out;
         std::map<uint32_t, uint32_t> other; // what only reads back
         std::optional<ObjectId> event;
+        template <class A> void state(A &a) {
+            a(input)(output)(rotation)(width)(lines)(standard)(alpha)(tiled)(coefficients)(y)(u)(v)(yuyv)(out)(other)(event);
+        }
     } y2r_;
     void y2r_convert(System &);
 

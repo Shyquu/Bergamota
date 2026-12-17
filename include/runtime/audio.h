@@ -70,7 +70,15 @@ public:
         uint32_t position = 0;
         Frame frame{};
         bool ran_out_at_frame_end = false;
+        template <class A> void state(A &a) {
+            a(enabled)(sync_count)(rate)(format)(stereo)(interpolate)(simple_on)(biquad_on)(b0)(a1)(y1)(bq_b)(bq_a)(bq_x)(bq_y);
+            a(gain)(ramp)(coefficients)(history)(queue)(playing)(decoded)(remaining)(length)(fraction)(current_buffer_id);
+            a(last_buffer_id)(buffer_update)(position)(frame)(ran_out_at_frame_end);
+        }
     };
+
+    // save states (state.h): the voices and the mixer, not the output
+    template <class A> void state(A &a) { a(voices_)(volume_)(aux_)(mono_)(kept_); }
 
 private:
     std::array<Voice, 24> voices_;

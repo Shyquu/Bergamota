@@ -813,19 +813,92 @@ int main(int argc, char **argv) {
     std::atomic<uint64_t> dev_step_until{0}, dev_blanks{0};
     std::mutex dev_lock;
     std::condition_variable dev_wake;
+    // its save states (Session::save_state): a slot asked for here, served
+    // on the game's thread between two turns, a save once it is quiet;
+    // each slot a file under the user folder
+    constexpr int STATE_SLOTS = 4;
+    struct States {
+        std::mutex lock;
+        int save = -1, load = -1;
+        std::string text[STATE_SLOTS];
+    } states;
+    auto slot_file = [&](int slot) { return session.state_file("slot-" + std::to_string(slot + 1)); };
+    for (int slot = 0; slot < STATE_SLOTS; slot++) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(slot_file(slot), ec)) states.text[slot] = "a state from an earlier run";
+    }
+    auto serve_states = [&] {
+        int save, load;
+        {
+            std::lock_guard g(states.lock);
+            save = states.save, load = states.load;
+        }
+        using clock = std::chrono::steady_clock;
+        auto ms = [](clock::time_point from) { return std::chrono::duration<double, std::milli>(clock::now() - from).count(); };
+        if (load >= 0) {
+            auto started = clock::now();
+            std::ifstream in(slot_file(load), std::ios::binary);
+            std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+            std::string why, text;
+            if (bytes.empty()) text = "cannot read its file";
+            else if (!session.load_state(bytes, why)) text = why;
+            else {
+                char line[96];
+                std::snprintf(line, sizeof line, "loaded: blank %llu, in %.0f ms", (unsigned long long)handlers.vblanks, ms(started));
+                text = line;
+            }
+            std::printf("state: slot %d: %s\n", load + 1, text.c_str());
+            // a load that failed half way leaves nothing to go on with
+            if (text.find("cannot go on") != std::string::npos) quit = true;
+            std::lock_guard g(states.lock);
+            states.load = -1;
+            states.text[load] = text;
+        }
+        if (save >= 0 && system.quiet()) {
+            auto started = clock::now();
+            std::vector<uint8_t> bytes;
+            std::string why, text;
+            if (!session.save_state(bytes, why)) text = why;
+            else {
+                const double made = ms(started);
+                std::error_code ec;
+                std::filesystem::create_directories(slot_file(save).parent_path(), ec);
+                std::ofstream out(slot_file(save), std::ios::binary);
+                out.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
+                char line[128];
+                std::snprintf(line, sizeof line, "blank %llu, %.0f MiB, made in %.0f ms, written in %.0f ms",
+                              (unsigned long long)handlers.vblanks, bytes.size() / 1048576.0, made, ms(started) - made);
+                text = out ? line : "its file could not be written";
+            }
+            std::printf("state: slot %d: %s\n", save + 1, text.c_str());
+            std::lock_guard g(states.lock);
+            states.save = -1;
+            states.text[save] = text;
+        }
+    };
     std::thread game([&] {
         system.run([&] {
             dev_blanks.store(handlers.vblanks, std::memory_order_relaxed);
-            if (dev_paused.load(std::memory_order_relaxed) && handlers.vblanks >= dev_step_until.load()) {
-                auto held = std::chrono::steady_clock::now();
+            // held while paused, past a step's blanks; a save asked for runs
+            // on to the next quiet point first
+            for (auto held = std::chrono::steady_clock::now();;) {
+                serve_states();
+                bool saving;
                 {
-                    std::unique_lock lock(dev_lock);
-                    dev_wake.wait(lock, [&] {
-                        return !dev_paused.load() || handlers.vblanks < dev_step_until.load() || quit.load();
-                    });
+                    std::lock_guard g(states.lock);
+                    saving = states.save >= 0;
                 }
-                system.hold_clock(uint64_t(
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - held).count()));
+                if (!dev_paused.load() || handlers.vblanks < dev_step_until.load() || quit.load() || saving) {
+                    system.hold_clock(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                   std::chrono::steady_clock::now() - held).count()));
+                    break;
+                }
+                std::unique_lock lock(dev_lock);
+                dev_wake.wait(lock, [&] {
+                    std::lock_guard g(states.lock);
+                    return !dev_paused.load() || handlers.vblanks < dev_step_until.load() || quit.load() ||
+                           states.save >= 0 || states.load >= 0;
+                });
             }
             {
                 std::lock_guard g(input_lock);
@@ -914,8 +987,40 @@ int main(int argc, char **argv) {
             return false;
         }
         void switch_mod(const std::string &name, bool on) override { settings.mods[name] = on; }
+        States *states_ = nullptr;
+        std::function<std::filesystem::path(int)> slot_file_;
+        int state_slots() const override { return STATE_SLOTS; }
+        std::string state_text(int slot) const override {
+            std::lock_guard g(states_->lock);
+            return states_->text[slot];
+        }
+        bool save_state(int slot, std::string &) override {
+            {
+                std::lock_guard g(states_->lock);
+                states_->save = slot;
+                states_->text[slot] = "saving at the next quiet point";
+            }
+            wake.notify_all();
+            return true;
+        }
+        bool load_state(int slot, std::string &why) override {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(slot_file_(slot), ec)) {
+                why = "nothing saved there";
+                return false;
+            }
+            {
+                std::lock_guard g(states_->lock);
+                states_->load = slot;
+                states_->text[slot] = "loading";
+            }
+            wake.notify_all();
+            return true;
+        }
     } host(settings, session, modules_lock, modules, scene_shown, dev_paused, quit, dev_step_until, dev_blanks,
            dev_lock, dev_wake);
+    host.states_ = &states;
+    host.slot_file_ = slot_file;
     if (port_ui) port_ui->host(&host);
     Transition transition;
     // the view last shown, for the mouse; the single screen's panel

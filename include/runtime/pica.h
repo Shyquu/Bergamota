@@ -112,6 +112,11 @@ struct ShaderUnit {
     uint64_t version = 0;
 
     void configure(uint32_t offset, uint32_t value);
+    // save states: a loaded unit is a new version (what was made of it is stale)
+    template <class A> void state(A &a) {
+        a(program)(descriptors)(floats)(ints)(bools)(entry)(program_at_)(descriptor_at_)(float_at_)(staged_count_)(wide_)(staged_);
+        if (a.loading) version++;
+    }
 
 private:
     uint32_t program_at_ = 0, descriptor_at_ = 0, float_at_ = 0, staged_count_ = 0;
@@ -166,6 +171,7 @@ public:
     void sync(uint32_t paddr, uint32_t size) override;
     void vblank() override;
     bool next_frame(Frame &out) override;
+    void state(class Archive &a) override;
     // a frame for whoever shows them, from the back end's thread
     void push_frame(Frame frame);
 

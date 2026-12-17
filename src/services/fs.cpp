@@ -5,6 +5,8 @@
 #include <cstdio>
 #include "runtime/fs.h"
 
+#include "runtime/state.h"
+
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -592,6 +594,115 @@ bool Fs::directory(System &system, CommandBuffer &b, uint32_t id) {
     b.set(3, desc);
     b.set(4, dest);
     return true;
+}
+
+void Fs::state(runtime::Archive &a) {
+    a.mark("fs");
+    a(next_archive_)(next_file_)(next_directory_)(priority_)(busy_until_);
+    // a path under the user folder, as a relative one
+    auto under = [&](std::optional<std::filesystem::path> &host) {
+        std::optional<std::filesystem::path> relative;
+        if (!a.loading && host) relative = host->lexically_relative(user_);
+        a(relative);
+        if (a.loading) host = relative ? std::optional(user_ / *relative) : std::nullopt;
+    };
+    uint64_t count = archives_.size();
+    a(count);
+    if (a.loading) {
+        archives_.clear();
+        for (uint64_t i = 0; i < count && a.ok(); i++) {
+            uint64_t key = 0;
+            Archive archive{};
+            a(key)(archive.id);
+            under(archive.host);
+            archives_[key] = archive;
+        }
+    } else {
+        for (auto &[key, archive] : archives_) {
+            uint64_t k = key;
+            a(k)(archive.id);
+            under(archive.host);
+        }
+    }
+    count = files_.size();
+    a(count);
+    auto one = [&](uint32_t &id, File &f) {
+        a(id)(f.backing);
+        switch (f.backing) {
+        case Backing::Rom: {
+            // which image (0 the game's, 1 the update's) and where in it
+            uint8_t which = update_romfs && f.rom.file == update_romfs->file ? 1 : 0;
+            uint64_t offset = 0, size = f.rom.size;
+            if (!a.loading) offset = f.rom.offset - (which ? update_romfs->offset : romfs ? romfs->offset : 0);
+            a(which)(offset)(size);
+            if (a.loading) {
+                const auto &image = which ? update_romfs : romfs;
+                if (!image) {
+                    if (a.ok()) a.error = "the state has a file open in a RomFS this game has not";
+                    return;
+                }
+                f.rom = RomFsImage{image->file, image->offset + offset, size};
+            }
+            break;
+        }
+        case Backing::Host: {
+            std::optional<std::filesystem::path> host;
+            if (!a.loading) host = f.host;
+            under(host);
+            if (a.loading && host) f.host = *host;
+            break;
+        }
+        case Backing::Memory:
+            a(f.bytes);
+            break;
+        case Backing::Layered: {
+            uint8_t which = f.layered == layered_update_romfs ? 1 : 0;
+            a(which);
+            if (a.loading) {
+                f.layered = which ? layered_update_romfs : layered_romfs;
+                if (!f.layered && a.ok()) a.error = "the state has a mod's RomFS open that this run has not";
+            }
+            break;
+        }
+        }
+    };
+    if (a.loading) {
+        files_.clear();
+        for (uint64_t i = 0; i < count && a.ok(); i++) {
+            uint32_t id = 0;
+            File f{};
+            one(id, f);
+            files_[id] = f;
+        }
+    } else {
+        for (auto &[id, f] : files_) {
+            uint32_t k = id;
+            one(k, f);
+        }
+    }
+    count = directories_.size();
+    a(count);
+    auto directory = [&](uint32_t &id, Directory &d) {
+        a(id)(d.cursor);
+        uint64_t n = d.entries.size();
+        a(n);
+        if (a.loading) d.entries.resize(a.ok() ? n : 0);
+        for (auto &e : d.entries) a(e.name)(e.directory)(e.size);
+    };
+    if (a.loading) {
+        directories_.clear();
+        for (uint64_t i = 0; i < count && a.ok(); i++) {
+            uint32_t id = 0;
+            Directory d;
+            directory(id, d);
+            directories_[id] = d;
+        }
+    } else {
+        for (auto &[id, d] : directories_) {
+            uint32_t k = id;
+            directory(k, d);
+        }
+    }
 }
 
 } // namespace runtime

@@ -61,6 +61,9 @@
 //                           "memhash <frame> fcram <hash>", and one per MiB in
 //                           memhash-<frame>.txt (in RUNTIME_SHOTS, else here), to tell
 //                           a game that drifts from a picture that does
+//   RUNTIME_STATE_SAVE=b:file,...  a save state at the first quiet point from blank b on
+//                           (docs/save-states.md), written to file
+//   RUNTIME_STATE_LOAD=file the game from a save state, taken in before it runs
 
 #include "runtime/decomp.h"
 #include "runtime/fs.h"
@@ -95,6 +98,7 @@
 #include <fstream>
 #include <iterator>
 #include <algorithm>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -135,6 +139,16 @@ int main(int argc, char **argv) {
     }
     uint64_t frames = env("RUNTIME_FRAMES") ? std::stoull(env("RUNTIME_FRAMES")) : 0;
     uint64_t shot_every = env("RUNTIME_SHOT_EVERY") ? std::stoull(env("RUNTIME_SHOT_EVERY")) : 100;
+    // RUNTIME_STATE_SAVE / RUNTIME_STATE_LOAD: save states, by blank
+    std::map<uint64_t, std::string> state_save;
+    if (const char *list = env("RUNTIME_STATE_SAVE")) {
+        std::stringstream in(list);
+        for (std::string item; std::getline(in, item, ',');) {
+            const size_t colon = item.find(':');
+            if (colon != std::string::npos) state_save[std::stoull(item.substr(0, colon))] = item.substr(colon + 1);
+        }
+    }
+    std::string state_load = env("RUNTIME_STATE_LOAD") ? env("RUNTIME_STATE_LOAD") : "";
     // RUNTIME_MEMHASH=f,...: the frames whose memory is hashed (with RUNTIME_FRAMES)
     std::set<uint64_t> memhash_at;
     if (const char *list = env("RUNTIME_MEMHASH")) {
@@ -506,7 +520,62 @@ int main(int argc, char **argv) {
         if (async) async->locked(work);
         else work();
     };
+    // save states between two turns: a load before the game's first, a save
+    // once the machine is quiet (a turn or a few after the blank)
+    bool state_failed = false;
+    uint64_t state_waits = 0;
+    auto states = [&] {
+        using clock = std::chrono::steady_clock;
+        auto ms = [](clock::time_point from) { return std::chrono::duration<double, std::milli>(clock::now() - from).count(); };
+        if (!state_load.empty()) {
+            const std::string file = state_load;
+            state_load.clear();
+            auto started = clock::now();
+            std::ifstream in(file, std::ios::binary);
+            std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+            const double read = ms(started);
+            std::string why;
+            started = clock::now();
+            if (bytes.empty() || !session.load_state(bytes, why)) {
+                std::fprintf(stderr, "state: %s not loaded: %s\n", file.c_str(), bytes.empty() ? "cannot read it" : why.c_str());
+                state_failed = true;
+                return;
+            }
+            // the shots go on from the state's blank
+            if (shot_every) next_shot_frame = handlers.vblanks / shot_every * shot_every + shot_every;
+            memhash_at.erase(memhash_at.begin(), memhash_at.lower_bound(handlers.vblanks));
+            std::printf("state: loaded %s at blank %llu, %.1f MiB, read in %.0f ms, taken in in %.0f ms\n", file.c_str(),
+                        (unsigned long long)handlers.vblanks, bytes.size() / 1048576.0, read, ms(started));
+        }
+        if (state_save.empty() || handlers.vblanks < state_save.begin()->first) return;
+        if (!system.quiet()) {
+            state_waits++;
+            return;
+        }
+        const std::string file = state_save.begin()->second;
+        state_save.erase(state_save.begin());
+        auto started = clock::now();
+        std::vector<uint8_t> bytes;
+        std::string why;
+        if (!session.save_state(bytes, why)) {
+            std::fprintf(stderr, "state: not saved: %s\n", why.c_str());
+            state_failed = true;
+            return;
+        }
+        const double made = ms(started);
+        started = clock::now();
+        std::ofstream out(file, std::ios::binary);
+        out.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
+        out.close();
+        std::printf("state: saved %s at blank %llu (quiet after %llu turns), %.1f MiB, made in %.0f ms, written in %.0f ms\n",
+                    file.c_str(), (unsigned long long)handlers.vblanks, (unsigned long long)state_waits,
+                    bytes.size() / 1048576.0, made, ms(started));
+        if (!out) std::fprintf(stderr, "state: %s not written\n", file.c_str()), state_failed = true;
+        state_waits = 0;
+    };
     bool went_on = system.run([&] {
+        states();
+        if (state_failed) return true;
         peek();
         wav_take();
         if (!cheats_on.empty() && handlers.vblanks != cheat_blank) {
@@ -707,5 +776,6 @@ int main(int argc, char **argv) {
         std::printf("fault at 0x%08X x%u\n", page, count);
         if (page > 0 && system.memory.faults().size() > 20) break;
     }
-    return 0;
+    if (!state_save.empty()) std::fprintf(stderr, "state: %zu not saved (the run ended first)\n", state_save.size());
+    return state_failed || !state_save.empty() ? 1 : 0;
 }

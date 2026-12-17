@@ -24,6 +24,7 @@ public:
         bool auto_link;
         std::map<std::string, uint32_t> exports;
         std::vector<uint32_t> indexed_exports, segments;
+        template <class A> void state(A &a) { a(name)(base)(size)(auto_link)(exports)(indexed_exports)(segments); }
     };
 
     // ldr:ro Initialize: the static module, whose exports the others link to
@@ -34,6 +35,10 @@ public:
     void unload(Memory &memory, uint32_t base);
 
     const std::vector<Module> &modules() const { return modules_; }
+    // whether modules() starts with the CRS (which no one is told of)
+    bool has_crs() const { return crs_.has_value(); }
+    // save states (state.h)
+    template <class A> void state(A &a) { a(crs_)(modules_); }
 
 private:
     bool rebase(Memory &memory, uint32_t base, uint32_t size, uint32_t data, uint32_t data_size, uint32_t bss,

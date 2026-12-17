@@ -3,6 +3,7 @@
 #include "runtime/system.h"
 
 #include "runtime/interpreter.h"
+#include "runtime/state.h"
 
 #include <chrono>
 #include <cstdio>
@@ -394,6 +395,8 @@ bool System::run_fibers(const std::function<bool()> &stop) {
             int64_t used = int64_t(config_.slice) - c.budget;
             virtual_ += uint64_t(std::max({used, int64_t(interpreted - interpreted_before), int64_t(1)}));
         }
+        if (back_ == Back::Yield) mid_slice_.insert(t.id);
+        else mid_slice_.erase(t.id);
         if (back_ == Back::Failed) return false;
         if (back_ == Back::Ended) {
             ended.push_back(std::move(fiber));
@@ -496,6 +499,39 @@ bool System::run(const std::function<bool()> &stop) {
         // with another thread
     }
     return !kernel.exited();
+}
+
+bool System::quiet() {
+    if (!config_.fibers) return true; // interface 5's code leaves with its context whole
+    if (!mid_slice_.empty()) return false;
+    for (ThreadId id = 0; id < kernel.thread_count(); id++) {
+        Thread *t = kernel.thread_if(id);
+        if (!t || t->status == ThreadStatus::Dead || !fibers_.count(id)) continue; // a new one is at its entry
+        // the instruction before r15 is the syscall it waits in: the game's
+        // code, not a native function's (whose C frame a file cannot hold)
+        const Context &c = t->context;
+        if (c.thumb ? (memory.read16(c.r[15] - 2) & 0xFF00) != 0xDF00
+                    : (memory.read32(c.r[15] - 4) & 0x0F000000) != 0x0F000000)
+            return false;
+    }
+    return true;
+}
+
+void System::state(Archive &a) {
+    a.mark("system");
+    memory.state(a);
+    kernel.state(a);
+    uint64_t now = ticks();
+    a(now)(virtual_)(tls_used_)(free_tls_);
+    if (!a.loading || !a.ok()) return;
+    // the host's clock goes on from the saved time
+    if (!config_.virtual_clock) {
+        const uint64_t at = uint64_t(std::chrono::steady_clock::now().time_since_epoch().count());
+        boot_ = at - uint64_t(double(now) * 1e9 / double(CPU_CLOCK_HZ));
+    }
+    fibers_.clear();
+    mid_slice_.clear();
+    running_ = nullptr;
 }
 
 } // namespace runtime
