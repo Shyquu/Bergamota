@@ -136,6 +136,10 @@ What the builder reads, as assembler names (8 hex digits, no `0x`):
 - `PORT_PATCH(0xADDRESS, value)`: a word of the executable (a vtable's
   entry, a pointer in a table) set to `value` as the game loads. The way
   in when the port only wraps the game: its function is called as it is.
+- `PORT_MODULE_PATCH(Module, n, OFFSET, value)`: the same for a word of a
+  module (offset in its segment n, as `MODULE_DATA`), set each time the
+  module loads; the wrapper calls the module's function through
+  `MODULE_ADDRESS`. Carried to the other game at the same offset.
 - `PORT_OPTION(name, default, label, help)` and
   `PORT_OPTION_RANGE(name, default, min, max, label, help)`: the variable
   `u32 port_<name>`, shown in the player's menu (F1, Port) and the
@@ -184,12 +188,13 @@ One item a line, numbers in hex with `0x`:
 | `entry <address>` | a function of the code, for 3dsrecomp |
 | `hook <old> <new> <returns>` | the executable's function at old jumps to new (old odd: Thumb); returns is `void`, `int`, `long`, `float` or `double` |
 | `patch <address> <value>` | a word of the executable set as the game loads |
+| `module_patch <module>.cro <offset> <value> seg<n>` | a word of a module (offset in its segment n) set each time it loads (`PORT_MODULE_PATCH`) |
 | `module_hook <Module>.cro <offset> <new> <returns>` | a module's function replaced as it loads |
 | `module_import <Module>.cro <offset> <slot> [seg<n>]` | the word at slot filled with an address of the module once it loads |
 | `symbol <name> <address>` | a variable the host reads or writes |
 | `option <symbol> bool <default> <label>\|<help>` | a toggle |
 | `option <symbol> int <default> <min> <max> <label>\|<help>` | a number |
-| `mod <name>` | the hook, patch, module_hook and option lines after it are that mod's (`docs/mods.md`), left out when it is off; `mod` alone: the port's own again |
+| `mod <name>` | the hook, patch, module_hook, module_patch and option lines after it are that mod's (`docs/mods.md`), left out when it is off; `mod` alone: the port's own again |
 
 The runtime ignores lines it does not know (a newer builder's).
 

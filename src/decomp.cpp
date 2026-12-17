@@ -54,7 +54,8 @@ bool parse_decomp(const std::string &text, Decomp &out, std::string &error) {
             continue;
         }
         if (!mod.empty() && out.mods_off.count(mod) &&
-            (words[0] == "hook" || words[0] == "module_hook" || words[0] == "patch" || words[0] == "option")) {
+            (words[0] == "hook" || words[0] == "module_hook" || words[0] == "patch" || words[0] == "module_patch" ||
+             words[0] == "option")) {
             out.left_out++;
             continue;
         }
@@ -97,6 +98,10 @@ bool parse_decomp(const std::string &text, Decomp &out, std::string &error) {
         } else if (kind == "patch") {
             uint32_t at = number(1), value = number(2);
             out.patches.emplace_back(at, value);
+        } else if (kind == "module_patch") {
+            ModulePatch patch{without_cro(word(1)), number(2), number(3), -1};
+            if (words.size() > 4 && words[4].rfind("seg", 0) == 0) patch.segment = std::atoi(words[4].c_str() + 3);
+            out.module_patches.push_back(patch);
         } else if (kind == "option") {
             DecompOption option;
             if (parse_option(line, option)) {
@@ -189,6 +194,10 @@ size_t hook_module(Memory &memory, const Decomp &decomp, const CroLoader::Module
         if (import.module != name) continue;
         memory.write32_privileged(import.slot,
                                   module_address(module.base, module.segments, import.offset, import.segment));
+    }
+    for (const ModulePatch &patch : decomp.module_patches) {
+        if (patch.module != name) continue;
+        memory.write32_privileged(module_address(module.base, module.segments, patch.offset, patch.segment), patch.value);
     }
     size_t hooked = 0;
     for (const ModuleHook &hook : decomp.module_hooks) {

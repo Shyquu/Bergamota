@@ -67,6 +67,14 @@ typedef double f64;
 #define PORT_PATCH(address, value) \
     __attribute__((used)) static const void *const port_patch_##address = (const void *)(value)
 
+/* The same for a word of a module (a CRO): set to value each time the
+ * module loads (a `module_patch` line), e.g. an entry of a vtable in its
+ * data. n and offset as MODULE_DATA has them: offset in its segment n, 8
+ * hex digits. The wrapper calls the module's own function through
+ * MODULE_ADDRESS. */
+#define PORT_MODULE_PATCH(module, n, offset, value) \
+    __attribute__((used)) static const void *const port_mpatch_s##n##_##module##_##offset = (const void *)(value)
+
 /* An option of the port's, shown in the player's menu (F1, the Port tab)
  * and the launcher's Graphics page, kept in the player's settings ([port]
  * name): the u32 port_<name> the code reads, which the player writes as it

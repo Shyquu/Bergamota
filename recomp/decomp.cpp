@@ -54,7 +54,7 @@ bool Decomp::read(const std::filesystem::path &dir, Decomp &out, std::string &er
             if (!number(1, old) || !number(2, replacement)) return false;
             decomp.hooks.emplace_back(old, replacement);
         } else if (kind == "module_hook" || kind == "module_import" || kind == "symbol" || kind == "patch" ||
-                   kind == "option" || kind == "mod") {
+                   kind == "module_patch" || kind == "option" || kind == "mod") {
             // a module's function, hooked by the emulator as the module
             // loads; a variable the host reads or writes; a word the host
             // changes as the game loads; an option the host shows and writes;

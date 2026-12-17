@@ -85,19 +85,22 @@ void reads_a_folder(const fs::path &dir) {
 void leaves_out_mods_off() {
     std::string text = "base 0x07800000\nhook 0x00100000 0x07800000 int\noption port_a bool 0 A|a\n"
                        "mod proof\nhook 0x00100010 0x07800010 int\npatch 0x00500000 0x07800020\n"
-                       "module_hook DllX.cro 0x00000010 0x07800030 void\noption port_b bool 0 B|b\n"
+                       "module_hook DllX.cro 0x00000010 0x07800030 void\nmodule_patch DllX.cro 0x00000040 0x07800050 seg1\n"
+                       "option port_b bool 0 B|b\n"
                        "symbol port_count 0x07801000\nmod\nhook 0x00100020 0x07800040 int\n";
     Decomp on, off;
     std::string error;
     CHECK(parse_decomp(text, on, error));
-    CHECK(on.hooks.size() == 3 && on.patches.size() == 1 && on.module_hooks.size() == 1 && on.options.size() == 2);
+    CHECK(on.hooks.size() == 3 && on.patches.size() == 1 && on.module_hooks.size() == 1 && on.options.size() == 2 &&
+          on.module_patches.size() == 1);
     CHECK(on.mods.size() == 1 && on.mods[0].first == "proof" && on.mods[0].second);
     CHECK(on.option_mod.count("port_b") && on.option_mod["port_b"] == "proof" && !on.option_mod.count("port_a"));
     off.mods_off = {"proof"};
     CHECK(parse_decomp(text, off, error));
-    CHECK(off.hooks.size() == 2 && off.patches.empty() && off.module_hooks.empty() && off.options.size() == 1);
+    CHECK(off.hooks.size() == 2 && off.patches.empty() && off.module_hooks.empty() && off.options.size() == 1 &&
+          off.module_patches.empty());
     CHECK(off.symbols.count("port_count")); // the port's variables stay: the host may read them
-    CHECK(off.left_out == 4);
+    CHECK(off.left_out == 5);
     CHECK(off.mods.size() == 1 && !off.mods[0].second);
 }
 

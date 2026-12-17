@@ -20,7 +20,7 @@ below), and written to --out:
     decomp.elf   the linked code, with symbols, for debugging
     decomp.bin   the same, flat, to be loaded at its base
     decomp.txt   its lines (docs/porting.md): base, entry, hook, patch,
-                 module_hook, module_import, symbol, option
+                 module_hook, module_import, module_patch, symbol, option
 
 What the code calls in the game (port.h has the names): f_XXXXXXXX and
 t_XXXXXXXX by address, a name from the --symbols files (name, address and
@@ -516,6 +516,7 @@ def build(out, sources, extra=(), includes=(), symbol_files=(), starts=None, pro
             returns[m.group(2)] = kind_of(m.group(1))
 
     hooks, entries, module_hooks, imports, symbols, patches, options = [], [], [], [], [], [], []
+    module_patches = []  # (module, segment, offset, value, mod)
     # the mod a hook (by the address replaced, as in the reference), a module's
     # hook (module, offset), a patch (address) or an option (name) is of
     hook_mod, module_hook_mod, patch_mod, option_mod = {}, {}, {}, {}
@@ -538,6 +539,12 @@ def build(out, sources, extra=(), includes=(), symbol_files=(), starts=None, pro
         if m:
             patches.append((int(m.group(1), 16), struct.unpack_from("<I", flat, int(address, 16) - base)[0]))
             patch_mod[int(m.group(1), 16)] = mod_of_name.get(name, "")
+            continue
+        # a word of a module's, set as it loads (offset in segment n)
+        m = re.fullmatch(r"port_mpatch_s(\d+)_(\w+)_([0-9A-Fa-f]{8})", name)
+        if m:
+            value = struct.unpack_from("<I", flat, int(address, 16) - base)[0]
+            module_patches.append((m.group(2), int(m.group(1)), int(m.group(3), 16), value, mod_of_name.get(name, "")))
             continue
         # variables the host reads or writes (the widescreen's
         # port_top_aspect, a port's UI's)
@@ -579,19 +586,22 @@ def build(out, sources, extra=(), includes=(), symbol_files=(), starts=None, pro
             here_patches = [p for p in sorted(patches) if patch_mod.get(p[0], "") == mod]
             here_module_hooks = [h for h in sorted(module_hooks) if module_hook_mod.get((h[0], h[1]), "") == mod]
             here_options = [o for o in sorted(options) if option_mod.get(o[1], "") == mod]
+            here_module_patches = [p for p in sorted(module_patches) if p[4] == mod]
             if mod:
-                if not (here_hooks or here_patches or here_module_hooks or here_options):
+                if not (here_hooks or here_patches or here_module_hooks or here_options or here_module_patches):
                     continue
                 f.write(f"mod {mod}\n")
             f.write("".join(f"hook 0x{old:08X} 0x{new:08X} {kind}\n" for old, new, kind in here_hooks))
             f.write("".join(f"patch 0x{at:08X} 0x{value:08X}\n" for at, value in here_patches))
             f.write("".join(f"module_hook {module}.cro 0x{offset:08X} 0x{new:08X} {kind}\n"
                             for module, offset, new, kind in here_module_hooks))
+            f.write("".join(f"module_patch {module}.cro 0x{offset:08X} 0x{value:08X} seg{segment}\n"
+                            for module, segment, offset, value, _ in here_module_patches))
             # in the order the code has them, which the menus keep
             f.write("".join(f"option {name} {text}\n" for _, name, text in here_options))
     size = os.path.getsize(os.path.join(out, "decomp.bin"))
     log(f"{len(ordered)} files, {size} bytes at 0x{base:08X}, "
-        f"{len(hooks) + len(module_hooks)} replaced functions, {len(patches)} patches, {len(options)} options -> {out}")
+        f"{len(hooks) + len(module_hooks)} replaced functions, {len(patches) + len(module_patches)} patches, {len(options)} options -> {out}")
     return len(ordered), len(hooks) + len(module_hooks)
 
 

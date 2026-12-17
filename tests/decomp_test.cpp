@@ -36,6 +36,7 @@ void reads_every_line() {
                        "module_hook Bag.cro 0x00000180 0x07800020 void\n"
                        "module_import AppDemo.cro 0x00000188 0x07AE7BC4\n"
                        "module_import AppDemo.cro 0x00000010 0x07AE7BC8 seg2\n"
+                       "module_patch AppDemo.cro 0x000162E8 0x07800040 seg1\n"
                        "symbol solstice_panels 0x07900000\n"
                        "option port_no_ghosting bool 1 No bloom ghosting|The trail behind what moves, left out\n"
                        "option port_speed int 2 1 4 Speed\n",
@@ -49,6 +50,9 @@ void reads_every_line() {
     CHECK(d.module_imports.size() == 2 && d.module_imports[0].module == "AppDemo" &&
           d.module_imports[0].segment == -1 && d.module_imports[1].segment == 2 &&
           d.module_imports[1].slot == 0x07AE7BC8);
+    CHECK(d.module_patches.size() == 1 && d.module_patches[0].module == "AppDemo" &&
+          d.module_patches[0].offset == 0x162E8 && d.module_patches[0].value == 0x07800040 &&
+          d.module_patches[0].segment == 1);
     CHECK(d.symbols["solstice_panels"] == 0x07900000);
     CHECK(d.options.size() == 2);
     if (d.options.size() == 2) {
@@ -159,8 +163,11 @@ void modules_get_their_jumps() {
     d.base = 0x07800000;
     d.module_hooks = {{"Bag", 0x100, 0x07800010, "void"}, {"Bag", 0x203, 0x07800020, ""}, {"Shop", 0x10, 0x07800030, ""}};
     d.module_imports = {{"Bag", 0x180, 0x07800400, -1}, {"Bag", 0x10, 0x07800404, 1}, {"Shop", 0x20, 0x07800408, -1}};
+    // a vtable's entry in its read-only segment 1, pointed at a wrapper
+    d.module_patches = {{"Bag", 0x0C, 0x07800040, 1}, {"Shop", 0x0C, 0x07800050, 1}};
     CroLoader::Module bag{"Bag", 0x00800000, 0x1000, false, {}, {}, {0x00800000, 0x00800800}};
     CHECK(hook_module(memory, d, bag) == 2);
+    CHECK(memory.read32(0x0080080C) == 0x07800040);
     CHECK(memory.read32(0x07800400) == 0x00800180);
     CHECK(memory.read32(0x07800404) == 0x00800810);
     CHECK(memory.read32(0x07800408) == 0); // another module's
