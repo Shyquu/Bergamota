@@ -10,6 +10,8 @@
 //   RUNTIME_REPLAY=file     the input a Zakuro recording holds, frame by frame, or a
 //                           player's recording folder (its input.rec; give a copy of
 //                           its user/ as the user folder)
+//   RUNTIME_WAV=file        the sound made, as 16-bit stereo WAV at the DSP's rate (as
+//                           ZAKURO's audio.wav, to compare)
 //   RUNTIME_SHOTS=folder    both screens every RUNTIME_SHOT_EVERY frames (100)
 //   RUNTIME_USAGE=file      the commands asked for, as ZAKURO_USAGE writes them
 //   RUNTIME_PORT=name=n,... words of the decomp's port_ variables set once it loads
@@ -461,8 +463,33 @@ int main(int argc, char **argv) {
     const bool every_cheat = env("RUNTIME_CHEATS") && std::string(env("RUNTIME_CHEATS")) == "all";
     for (const Cheat &cheat : session.cheats) cheats_on.push_back(every_cheat || cheat.enabled);
     uint64_t cheat_blank = ~0ull, cheat_writes = 0;
+    // RUNTIME_WAV: the header written again with the sizes at the end
+    std::FILE *wav = env("RUNTIME_WAV") ? std::fopen(env("RUNTIME_WAV"), "wb") : nullptr;
+    uint64_t wav_taken = 0, wav_values = 0;
+    auto wav_header = [&] {
+        auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, wav); };
+        auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, wav); };
+        const uint32_t data = uint32_t(wav_values * 2);
+        std::fseek(wav, 0, SEEK_SET);
+        std::fwrite("RIFF", 1, 4, wav); u32(36 + data); std::fwrite("WAVEfmt ", 1, 8, wav);
+        u32(16); u16(1); u16(2); u32(runtime::AUDIO_RATE); u32(runtime::AUDIO_RATE * 4); u16(4); u16(16);
+        std::fwrite("data", 1, 4, wav); u32(data);
+        std::fseek(wav, 0, SEEK_END);
+    };
+    if (wav) wav_header();
+    auto wav_take = [&] {
+        if (!wav) return;
+        const std::vector<int16_t> &out = handlers.audio.output;
+        uint64_t fresh = handlers.audio.made - wav_taken;
+        // more than output keeps (two seconds) since the last look: the rest is lost
+        if (fresh > out.size()) std::fprintf(stderr, "wav: %llu values lost\n", (unsigned long long)(fresh - out.size())), fresh = out.size();
+        std::fwrite(out.data() + (out.size() - fresh), 2, fresh, wav);
+        wav_values += fresh;
+        wav_taken = handlers.audio.made;
+    };
     bool went_on = system.run([&] {
         peek();
+        wav_take();
         if (!cheats_on.empty() && handlers.vblanks != cheat_blank) {
             cheat_blank = handlers.vblanks;
             cheat_writes += session.run_cheats(cheats_on, handlers.input.buttons).writes;
@@ -546,6 +573,11 @@ int main(int argc, char **argv) {
             std::printf("the GPU's thread, %llu samples:\n", (unsigned long long)gpu_sampler.samples());
             for (const std::string &line : gpu_sampler.report(library, sample_count)) std::printf("  %s\n", line.c_str());
         }
+    }
+    if (wav) {
+        wav_take();
+        wav_header();
+        std::fclose(wav);
     }
     std::printf("%s after %.1f s\n", system.kernel.exited() ? "ended" : went_on ? "running" : "stopped", seconds);
     std::printf("%llu pictures in %llu vertical blanks\n", (unsigned long long)handlers.pictures, (unsigned long long)handlers.vblanks);

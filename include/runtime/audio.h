@@ -25,6 +25,9 @@ public:
     void tick(Memory &memory);
     // what the speakers play, waiting for the frontend; a second at most
     std::vector<int16_t> output;
+    // values (two a stereo sample) ever added to output, to take only the
+    // new ones from its end (boot's RUNTIME_WAV)
+    uint64_t made = 0;
 
     enum class Format : uint8_t { Pcm8, Pcm16, Adpcm };
     using Frame = std::array<std::array<int16_t, 2>, FRAME_SAMPLES>;

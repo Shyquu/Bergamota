@@ -398,6 +398,7 @@ void Audio::tick(Memory &m) {
     m.write_bytes(FINAL_SAMPLES + write * REGION, frame.data(), FRAME_SAMPLES * 4);
 
     output.insert(output.end(), &frame[0][0], &frame[0][0] + FRAME_SAMPLES * 2);
+    made += FRAME_SAMPLES * 2;
     constexpr size_t MAX = AUDIO_RATE * 2;
     if (output.size() > MAX) output.erase(output.begin(), output.begin() + (output.size() - MAX));
 }
