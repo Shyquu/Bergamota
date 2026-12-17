@@ -380,7 +380,10 @@ void load(System &system, const ExHeader &exheader, const std::vector<uint8_t> &
     memory.heap_top = map::HEAP_VADDR;
     if (decomp) {
         std::string error;
-        if (!map_decomp(memory, exheader.region, *decomp, error)) std::fprintf(stderr, "decomp: %s\n", error.c_str());
+        // from BASE, not the game's region: a game that sizes its heaps by
+        // what its region has left (Omega Ruby and Alpha Sapphire take all of
+        // it) would find the decomp's room missing and stop
+        if (!map_decomp(memory, Region::Base, *decomp, error)) std::fprintf(stderr, "decomp: %s\n", error.c_str());
     }
     system.kernel.start(exheader.text.address, STACK_TOP, exheader.priority);
 }
