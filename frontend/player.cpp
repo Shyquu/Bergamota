@@ -42,6 +42,9 @@
 #include <imgui_impl_sdlrenderer3.h>
 #include <imgui_impl_vulkan.h>
 #include <SDL3/SDL_vulkan.h>
+#if defined(__APPLE__)
+#include <volk.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -63,6 +66,30 @@
 using namespace runtime;
 
 namespace {
+
+#if defined(__APPLE__)
+// a Vulkan library for SDL's windows: dyld's default path has neither an
+// app's Frameworks nor Homebrew's lib folder, where the loader (and
+// MoltenVK, which can be one on its own) are
+void load_vulkan_for_sdl() {
+    if (SDL_Vulkan_LoadLibrary(nullptr)) return;
+    std::vector<std::string> places;
+    // SDL's base path: an app's Contents/Resources/, else the program's folder
+    if (const char *base = SDL_GetBasePath()) {
+        places.push_back(std::string(base) + "../Frameworks/libvulkan.1.dylib");
+        places.push_back(std::string(base) + "libvulkan.1.dylib");
+    }
+    for (const char *place : {"/opt/homebrew/lib/libvulkan.1.dylib", "/usr/local/lib/libvulkan.1.dylib"}) places.push_back(place);
+    if (const char *base = SDL_GetBasePath()) places.push_back(std::string(base) + "../Frameworks/libMoltenVK.dylib");
+    for (const char *place : {"/opt/homebrew/lib/libMoltenVK.dylib", "/usr/local/lib/libMoltenVK.dylib"}) places.push_back(place);
+    for (const std::string &place : places) {
+        if (SDL_Vulkan_LoadLibrary(place.c_str())) {
+            std::fprintf(stderr, "vulkan: SDL loaded %s\n", place.c_str());
+            return;
+        }
+    }
+}
+#endif
 
 // a phone has no windows: the whole screen always, Android's bars hidden
 #ifdef __ANDROID__
@@ -519,6 +546,9 @@ int main(int argc, char **argv) {
         if (SDL_GetWindowFlags(w) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(w);
         SDL_RaiseWindow(w);
     };
+#if defined(__APPLE__)
+    load_vulkan_for_sdl();
+#endif
     SDL_Window *window = SDL_CreateWindow("runtime", 400 * SCALE, 480 * SCALE, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
     to_front(window);
     SDL_Renderer *renderer = SDL_CreateRenderer(window, nullptr);
@@ -598,6 +628,11 @@ int main(int argc, char **argv) {
     const char *const *extension_names = SDL_Vulkan_GetInstanceExtensions(&extension_count);
     std::vector<std::string> extensions(extension_names, extension_names + extension_count);
     pica::Pica pica_gpu(system.memory);
+#if defined(__APPLE__)
+    // the renderer on the library SDL loaded, so that the instance it makes
+    // and the surface SDL makes for the window belong to one loader
+    if (auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr())) volkInitializeCustom(get);
+#endif
     VulkanRenderer vulkan(system.memory, extensions);
     if (!vulkan.ready()) {
         return fail("the game needs Vulkan, which this computer's GPU or driver does not give (" + vulkan.error + ")");

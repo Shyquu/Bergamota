@@ -61,6 +61,9 @@ namespace {
 // Homebrew or the Vulkan SDK put it, then MoltenVK itself, which has
 // vkGetInstanceProcAddr of its own
 VkResult load_vulkan_apple() {
+    // a host that set volk up already (the player, on SDL's library, so
+    // that its window's surface and the renderer's instance share a loader)
+    if (vkGetInstanceProcAddr) return VK_SUCCESS;
     if (volkInitialize() == VK_SUCCESS) return VK_SUCCESS;
     static const char *const PLACES[] = {
         "@executable_path/../Frameworks/libvulkan.1.dylib", "@executable_path/libvulkan.1.dylib",
