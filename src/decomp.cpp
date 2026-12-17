@@ -42,12 +42,22 @@ void write_code(Memory &memory, uint32_t address, const std::vector<uint8_t> &by
 
 bool parse_decomp(const std::string &text, Decomp &out, std::string &error) {
     std::istringstream lines(text);
-    std::string line;
+    std::string line, mod; // the mod whose lines these are, empty for the port's own
     while (std::getline(lines, line)) {
         std::istringstream in(line);
         std::vector<std::string> words;
         for (std::string word; in >> word;) words.push_back(word);
         if (words.empty() || words[0][0] == '#') continue;
+        if (words[0] == "mod") {
+            mod = words.size() > 1 ? words[1] : "";
+            if (!mod.empty()) out.mods.emplace_back(mod, !out.mods_off.count(mod));
+            continue;
+        }
+        if (!mod.empty() && out.mods_off.count(mod) &&
+            (words[0] == "hook" || words[0] == "module_hook" || words[0] == "patch" || words[0] == "option")) {
+            out.left_out++;
+            continue;
+        }
         bool ok = true;
         auto word = [&](size_t i) -> std::string {
             if (i < words.size()) return words[i];
@@ -90,6 +100,7 @@ bool parse_decomp(const std::string &text, Decomp &out, std::string &error) {
         } else if (kind == "option") {
             DecompOption option;
             if (parse_option(line, option)) {
+                if (!mod.empty()) out.option_mod[option.symbol] = mod;
                 out.options.push_back(option);
             } else {
                 error = "decomp.txt: '" + line + "' is not an option it knows";

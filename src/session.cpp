@@ -7,6 +7,7 @@
 #include <iterator>
 
 #include "runtime/cheats.h"
+#include "runtime/romfs_layer.h"
 
 namespace runtime {
 
@@ -112,13 +113,42 @@ bool Session::open(const Files &files, Config config, std::string &error,
         if (!fs->romfs) return false;
     }
     if (!files.update.empty()) fs->update_romfs = find_romfs(path_of(files.update), error);
+    // the mods on: their files over the RomFS, the update's and the game's
+    if (!files.mods.empty()) {
+        std::vector<std::string> problems;
+        mods = read_mods(path_of(files.mods), exheader.program_id, problems, files.mods_on, files.mods_off);
+        for (const std::string &problem : problems) std::fprintf(stderr, "mods: %s\n", problem.c_str());
+        std::vector<std::filesystem::path> layers;
+        for (const Mod &mod : mods) {
+            std::printf("mods: %s %s%s\n", mod.name.c_str(), mod.enabled ? "on" : "off",
+                        mod.romfs.empty() ? "" : ", with files for the RomFS");
+            if (mod.enabled) layers.insert(layers.end(), mod.romfs.begin(), mod.romfs.end());
+        }
+        for (auto [image, layered] : {std::pair{&fs->romfs, &fs->layered_romfs}, std::pair{&fs->update_romfs, &fs->layered_update_romfs}}) {
+            if (layers.empty() || !*image) continue;
+            std::vector<std::string> report;
+            std::string why;
+            auto made = LayeredRomFs::make(**image, layers, report, why);
+            if (!made) {
+                std::fprintf(stderr, "mods: %s\n", why.c_str());
+                continue;
+            }
+            for (const std::string &line : report) std::printf("mods: %s\n", line.c_str());
+            if (!made->replaced().empty()) *layered = std::make_shared<const LayeredRomFs>(std::move(*made));
+        }
+    }
     services->fs = fs.get();
     fs->frames = &services->dsp_frames;
     // the decomp in place of the functions it replaces: recompiled with the
     // library, or in the interpreter where the library does not have it
     if (!files.decomp.empty()) {
         decomp = std::make_unique<Decomp>();
+        decomp->mods_off = files.mods_off;
+        for (const Mod &mod : mods) {
+            if (!mod.enabled) decomp->mods_off.insert(mod.name);
+        }
         if (!read_decomp(files.decomp, *decomp, error)) return false;
+        if (decomp->left_out) std::printf("decomp: %zu lines of mods off left out\n", decomp->left_out);
     }
     open_session = this;
     config.fibers = library.abi() >= 6;

@@ -22,6 +22,8 @@ add_library(recomp_runtime STATIC
     src/async_gpu.cpp
     src/decomp.cpp
     src/decomp_options.cpp
+    src/mods.cpp
+    src/romfs_layer.cpp
     src/cheats.cpp
     src/fiber.cpp
     src/texture_pack.cpp
@@ -231,6 +233,9 @@ endforeach()
 add_executable(decomp_test tests/decomp_test.cpp)
 target_link_libraries(decomp_test PRIVATE recomp_runtime)
 add_test(NAME decomp COMMAND decomp_test)
+add_executable(mods_test tests/mods_test.cpp)
+target_link_libraries(mods_test PRIVATE recomp_runtime)
+add_test(NAME mods COMMAND mods_test)
 add_executable(cheats_test tests/cheats_test.cpp)
 target_link_libraries(cheats_test PRIVATE recomp_runtime)
 add_test(NAME cheats COMMAND cheats_test)

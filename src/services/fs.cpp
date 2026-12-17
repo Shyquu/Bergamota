@@ -97,6 +97,7 @@ void format(const fsys::path &root, uint32_t total, uint32_t dirs, uint32_t file
 uint64_t Fs::File::size() const {
     switch (backing) {
     case Backing::Rom: return rom.size;
+    case Backing::Layered: return layered->size();
     case Backing::Host: {
         std::error_code e;
         auto s = fsys::file_size(host, e);
@@ -189,7 +190,9 @@ std::optional<uint32_t> Fs::open_ncch(uint32_t kind) {
         kind == SELF_NCCH_UPDATE_ROMFS && update_romfs ? update_romfs : romfs;
     if ((kind != SELF_NCCH_ROMFS && kind != SELF_NCCH_UPDATE_ROMFS) || !image) return std::nullopt;
     uint32_t id = ++next_file_;
-    files_[id] = File{Backing::Rom, *image, {}, {}};
+    const auto &layered = &image == &update_romfs ? layered_update_romfs : layered_romfs;
+    if (layered) files_[id] = File{Backing::Layered, *image, {}, {}, layered};
+    else files_[id] = File{Backing::Rom, *image, {}, {}, nullptr};
     return id;
 }
 
@@ -471,7 +474,9 @@ bool Fs::file(System &system, Thread &thread, CommandBuffer &b, uint32_t id) {
         if (f && offset < f->size()) {
             uint32_t count = static_cast<uint32_t>(std::min<uint64_t>(size, f->size() - offset));
             std::vector<uint8_t> data(count);
-            if (f->backing == Backing::Rom) {
+            if (f->backing == Backing::Layered) {
+                f->layered->read(offset, data.data(), count);
+            } else if (f->backing == Backing::Rom) {
                 std::ifstream in(f->rom.file, std::ios::binary);
                 in.seekg(static_cast<std::streamoff>(f->rom.offset + offset));
                 in.read(reinterpret_cast<char *>(data.data()), count);

@@ -10,12 +10,14 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "runtime/cheats.h"
 #include "runtime/decomp.h"
 #include "runtime/fs.h"
 #include "runtime/loader.h"
+#include "runtime/mods.h"
 #include "runtime/services.h"
 #include "runtime/system.h"
 
@@ -37,8 +39,10 @@ public:
         std::string decomp;
         // the player's own changes, or empty: code.ips (Luma's: an IPS
         // patch of code.bin) and cheats.txt (Gateway codes, as Azahar keeps
-        // them), cheats.h
+        // them), cheats.h; and mods, a folder each with its mod.toml (mods.h)
         std::string mods;
+        // mods switched on or off by name, over their mod.toml's enabled
+        std::set<std::string> mods_on, mods_off;
     };
     Session();
     ~Session();
@@ -61,6 +65,8 @@ public:
     // the mods folder's cheats, as the file has them (on or off); the
     // player runs the ones on each frame (run_cheats)
     std::vector<Cheat> cheats;
+    // the mods folder's mods for this game, in order, each on or off
+    std::vector<Mod> mods;
     // the enabled ones run once, between two of the game's slices; the
     // library checks the code again when one wrote into it
     CheatRun run_cheats(const std::vector<bool> &on, uint32_t buttons);

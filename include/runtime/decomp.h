@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -60,6 +61,15 @@ struct Decomp {
     std::vector<std::pair<uint32_t, uint32_t>> patches;
     // the port's options, in the order the code has them
     std::vector<DecompOption> options;
+    // mods (mods.h): decomp.txt's "mod <name>" line marks the hooks, patches
+    // and options after it as that mod's ("mod" alone: the port's own
+    // again). Set mods_off before parse_decomp: their lines are left out,
+    // the game's own functions run there. mods: each one named, in order,
+    // and whether it is on; option_mod: an option's mod, by its symbol
+    std::set<std::string> mods_off;
+    std::vector<std::pair<std::string, bool>> mods;
+    std::map<std::string, std::string> option_mod;
+    size_t left_out = 0; // the lines of mods off
 };
 
 // decomp.txt's lines: base, entry, hook, module_hook, module_import, symbol,

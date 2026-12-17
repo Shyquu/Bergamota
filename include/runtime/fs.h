@@ -11,11 +11,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "runtime/dump.h"
+#include "runtime/romfs_layer.h"
 #include "runtime/services.h"
 
 namespace runtime {
@@ -31,6 +33,9 @@ public:
     }
 
     std::optional<RomFsImage> romfs, update_romfs;
+    // each with mods' files laid over it (romfs_layer.h), when there are any:
+    // read in its place
+    std::shared_ptr<const LayeredRomFs> layered_romfs, layered_update_romfs;
     // the user folder
     const std::filesystem::path &user() const { return user_; }
 
@@ -41,12 +46,13 @@ public:
     const uint64_t *frames = nullptr;
 
 private:
-    enum class Backing { Rom, Host, Memory };
+    enum class Backing { Rom, Host, Memory, Layered };
     struct File {
         Backing backing;
         RomFsImage rom;
         std::filesystem::path host;
         std::vector<uint8_t> bytes;
+        std::shared_ptr<const LayeredRomFs> layered;
         uint64_t size() const;
     };
     struct Entry {
