@@ -1,7 +1,7 @@
 """Make the player a macOS app: the program, the Vulkan loader and MoltenVK in one .app, signed ad hoc.
 
     python3 -I packaging/macos/bundle.py <build dir> <out .app> [--name Name] [--id bundle.id]
-        [--loader libvulkan.1.dylib] [--moltenvk libMoltenVK.dylib]
+        [--loader libvulkan.1.dylib] [--moltenvk libMoltenVK.dylib] [--font ui.ttf]
 
 The loader and MoltenVK default to Homebrew's. In the app:
 
@@ -9,10 +9,13 @@ The loader and MoltenVK default to Homebrew's. In the app:
     Contents/Frameworks/libvulkan.1.dylib         the Vulkan loader, @rpath install name
     Contents/Frameworks/libMoltenVK.dylib         MoltenVK, @rpath install name
     Contents/Resources/vulkan/icd.d/MoltenVK_icd.json   MoltenVK for the loader, by a path inside the app
+    Contents/Resources/ui.ttf                     with --font: the port's UI font, where the player looks
+                                                  (SDL_GetBasePath(), an app's Resources); none ships here
 
 The player looks for the loader in the app first (SDL_GetBasePath()/../Frameworks, then the renderer's
 @executable_path/../Frameworks), and the loader for drivers in the app's Resources/vulkan/icd.d.
-Saves and settings stay where the player keeps them (~/Library/Application Support/runtime). Standard
+Settings, and saves unless the command line or the settings name a folder, go to
+~/Library/Application Support/<--name>/ (the player names it after CFBundleName). Standard
 library, plus install_name_tool and codesign from Xcode's tools.
 """
 
@@ -43,7 +46,7 @@ def license_beside(library):
 def main(argv):
     options = {'--name': 'Bergamota', '--id': 'org.bergamota.player',
                '--loader': os.path.join(HOMEBREW, 'libvulkan.1.dylib'),
-               '--moltenvk': os.path.join(HOMEBREW, 'libMoltenVK.dylib')}
+               '--moltenvk': os.path.join(HOMEBREW, 'libMoltenVK.dylib'), '--font': ''}
     positional = []
     i = 0
     while i < len(argv):
@@ -79,6 +82,9 @@ def main(argv):
         found = license_beside(source)
         if found:
             shutil.copyfile(found, os.path.join(licenses, name.replace('.dylib', '') + '-LICENSE.txt'))
+
+    if options['--font']:
+        shutil.copyfile(options['--font'], os.path.join(contents, 'Resources', 'ui.ttf'))
 
     with open(os.path.join(icd, 'MoltenVK_icd.json'), 'w') as f:
         json.dump({'file_format_version': '1.0.0',
