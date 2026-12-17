@@ -54,10 +54,12 @@ bool Decomp::read(const std::filesystem::path &dir, Decomp &out, std::string &er
             if (!number(1, old) || !number(2, replacement)) return false;
             decomp.hooks.emplace_back(old, replacement);
         } else if (kind == "module_hook" || kind == "module_import" || kind == "symbol" || kind == "patch" ||
-                   kind == "option") {
+                   kind == "option" || kind == "mod") {
             // a module's function, hooked by the emulator as the module
             // loads; a variable the host reads or writes; a word the host
-            // changes as the game loads; an option the host shows and writes
+            // changes as the game loads; an option the host shows and writes;
+            // where a mod's lines start (its code is compiled all the same:
+            // a mod switched off is left out by the host, not the library)
         } else {
             error = "decomp.txt: '" + std::string(kind) + "' is not a line it knows";
             return false;
