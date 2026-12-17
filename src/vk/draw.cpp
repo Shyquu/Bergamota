@@ -9,8 +9,17 @@ using Impl = VulkanRenderer::Impl;
 VkPipeline Impl::pipeline(uint64_t key, bool has_depth) {
     auto it = pipelines.find(key);
     if (it != pipelines.end()) return it->second;
+    const auto start = std::chrono::steady_clock::now();
     VkPipeline pipe = make_pipeline(key, has_depth, (key >> 41) & 1 ? vert_gpu : vert);
+    // RUNTIME_PIPELINE_LOG=1: each of these made on the GPU's thread, and how long it took
+    if (std::getenv("RUNTIME_PIPELINE_LOG"))
+        std::fprintf(stderr, "pipeline %016llx made in %.1f ms (%zu so far)\n", (unsigned long long)key,
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), pipelines.size() + 1);
     pipelines[key] = pipe;
+    // listed for the next run to make ahead (VulkanRenderer::cache_in)
+    if (pipe && !cache_folder.empty()) {
+        if (FILE *f = open_file(cache_folder / "generic-pipelines.txt", "a")) std::fprintf(f, "%016llx\n", (unsigned long long)key), std::fclose(f);
+    }
     return pipe;
 }
 

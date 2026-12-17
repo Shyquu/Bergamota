@@ -4,7 +4,9 @@
 
 #include "impl.h"
 
+#include <atomic>
 #include <cctype>
+#include <thread>
 
 namespace runtime {
 
@@ -59,6 +61,11 @@ void VulkanRenderer::dump_textures(const std::filesystem::path &folder, SaveImag
     impl_->save_image = std::move(save);
 }
 
+namespace {
+using clock = std::chrono::steady_clock;
+double since(clock::time_point t) { return std::chrono::duration<double>(clock::now() - t).count(); }
+} // namespace
+
 void VulkanRenderer::cache_in(const std::string &folder) {
     if (!ready()) return;
     Impl &d = *impl_;
@@ -79,12 +86,35 @@ void VulkanRenderer::cache_in(const std::string &folder) {
             vkDestroyPipelineCache(d.device, old, nullptr);
         }
     }
+    // the renderer's own pipelines a draw's state asked for in runs before
+    // (generic-pipelines.txt), made now, side by side, before the game runs:
+    // made on the GPU's thread when first asked for, each is a compile of the
+    // whole fragment shader (Apple's GPUs blend in it), seconds of it in a
+    // row with Metal's cache cold. RUNTIME_PIPELINE_WARM=0: not made ahead
+    const char *warm = std::getenv("RUNTIME_PIPELINE_WARM");
+    if (warm && warm[0] == '0') return;
+    std::vector<uint64_t> keys;
+    if (FILE *f = open_file(d.cache_folder / "generic-pipelines.txt", "r")) {
+        unsigned long long key = 0;
+        while (std::fscanf(f, "%llx", &key) == 1)
+            if (!d.pipelines.count(key)) keys.push_back(key);
+        std::fclose(f);
+    }
+    if (keys.empty()) return;
+    const auto start = clock::now();
+    std::vector<VkPipeline> made(keys.size(), VK_NULL_HANDLE);
+    std::atomic<size_t> next{0};
+    std::vector<std::thread> threads(std::min<size_t>(keys.size(), std::max(2u, std::thread::hardware_concurrency() / 2)));
+    for (std::thread &t : threads)
+        t = std::thread([&] {
+            for (size_t i; (i = next++) < keys.size();)
+                made[i] = d.make_pipeline(keys[i], (keys[i] >> 40) & 1, (keys[i] >> 41) & 1 ? d.vert_gpu : d.vert);
+        });
+    for (std::thread &t : threads) t.join();
+    for (size_t i = 0; i < keys.size(); i++)
+        if (made[i]) d.pipelines[keys[i]] = made[i];
+    std::printf("vulkan: %zu pipelines from earlier runs made ahead in %.2f s\n", keys.size(), since(start));
 }
-
-namespace {
-using clock = std::chrono::steady_clock;
-double since(clock::time_point t) { return std::chrono::duration<double>(clock::now() - t).count(); }
-} // namespace
 
 void VulkanRenderer::draw(Pica &p, bool indexed) {
     if (!ready()) return;
