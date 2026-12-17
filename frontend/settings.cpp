@@ -137,6 +137,7 @@ bool load(const std::filesystem::path &path, Settings &s, std::string &error) {
     get_map(t, "keyboard", s.keys);
     get_map(t, "gamepad", s.pad);
     get(t, "overlay", "stats", s.stats);
+    get(t, "overlay", "developer", s.developer);
     if (auto *table = t["port"].as_table()) {
         for (auto &[key, value] : *table) {
             if (auto b = value.value_exact<bool>()) s.port[std::string(key.str())] = *b;
@@ -148,6 +149,12 @@ bool load(const std::filesystem::path &path, Settings &s, std::string &error) {
             if (auto b = value.value<bool>()) s.cheats[std::string(key.str())] = *b;
         }
     }
+    if (auto *table = t["mods"].as_table()) {
+        for (auto &[key, value] : *table) {
+            if (auto b = value.value<bool>()) s.mods[std::string(key.str())] = *b;
+        }
+    }
+
     // the bloom's ghosting was a setting of the player's before it was the
     // port's option
     if (!s.port.count("no_ghosting")) {
@@ -157,9 +164,10 @@ bool load(const std::filesystem::path &path, Settings &s, std::string &error) {
 }
 
 bool save(const std::filesystem::path &path, const Settings &s, std::string &error) {
-    toml::table keys, pad, port, cheats;
+    toml::table keys, pad, port, cheats, mods;
     for (auto &[k, v] : s.port) port.insert(k, v);
     for (auto &[k, v] : s.cheats) cheats.insert(k, v);
+    for (auto &[k, v] : s.mods) mods.insert(k, v);
     for (auto &[k, v] : s.keys) keys.insert(k, v);
     for (auto &[k, v] : s.pad) pad.insert(k, v);
     toml::table t{
@@ -197,9 +205,10 @@ bool save(const std::filesystem::path &path, const Settings &s, std::string &err
         {"audio", toml::table{{"volume", s.audio.volume}, {"mute", s.audio.mute}}},
         {"keyboard", keys},
         {"gamepad", pad},
-        {"overlay", toml::table{{"stats", s.stats}}},
+        {"overlay", toml::table{{"stats", s.stats}, {"developer", s.developer}}},
         {"port", port},
         {"cheats", cheats},
+        {"mods", mods},
     };
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);

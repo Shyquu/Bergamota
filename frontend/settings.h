@@ -102,6 +102,12 @@ struct Settings {
     // the cheats turned on or off in the menu, by name; one not here is as
     // its file marks it
     std::map<std::string, bool> cheats;
+    // the mods (Session::Files::mods' folders) switched on or off, by name,
+    // from the next start; one not here is as its mod.toml has it
+    std::map<std::string, bool> mods;
+    // the port's developer menu (port_ui.h, PortHost), off by default; the
+    // player's --developer for one run
+    bool developer = false;
 
 
     Settings(); // the default bindings

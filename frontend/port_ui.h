@@ -14,6 +14,7 @@
 
 #include "runtime/decomp.h"
 #include "runtime/memory.h"
+#include "runtime/mods.h"
 
 #include <imgui.h>
 
@@ -24,6 +25,40 @@
 #include <vector>
 
 namespace frontend {
+
+// What the player shows a port's UI and lets it do, for a developer menu:
+// generic, the same for every game. From the window's thread
+struct PortHost {
+    virtual ~PortHost() = default;
+    // the developer menu wanted: the setting (developer in config.toml's
+    // overlay) or the player's --developer
+    virtual bool developer() const = 0;
+    // the modules (CROs) loaded, by name, and the single screen's scene
+    // (single-screen.toml's name; empty for none)
+    virtual std::vector<std::string> modules() const = 0;
+    virtual std::string scene() const = 0;
+    // the vertical blanks so far (60 a second; the game's frames are two)
+    virtual uint64_t blanks() const = 0;
+    // the game held still (its clock too), and one of its frames (two
+    // blanks) let through while it is
+    virtual bool paused() const = 0;
+    virtual void pause(bool on) = 0;
+    virtual void step() = 0;
+    // the mods (mods.h) as this run has them, and each one's switch for the
+    // next start (kept in config.toml)
+    virtual const std::vector<runtime::Mod> &mods() const = 0;
+    virtual bool mod_next(const std::string &name) const = 0;
+    virtual void switch_mod(const std::string &name, bool on) = 0;
+    // save states, by slot: how many there are, what one holds (empty: none),
+    // and saving and loading one; false with why
+    virtual int state_slots() const { return 0; }
+    virtual std::string state_text(int) const { return {}; }
+    virtual bool save_state(int, std::string &why) {
+        why = "save states are not in this runtime yet";
+        return false;
+    }
+    virtual bool load_state(int slot, std::string &why) { return save_state(slot, why); }
+};
 
 struct PortUi {
     // where the top screen is shown, in the window's points
@@ -53,6 +88,9 @@ struct PortUi {
     // whether it is up, with the scene's layout ("panel"...); up, the single
     // screen shows the top screen alone, the UI over it
     virtual bool up(const std::string &layout) const = 0;
+    // the player's side (PortHost), given once after start, for as long as
+    // the UI is; a UI without a developer menu need not keep it
+    virtual void host(PortHost *) {}
 };
 
 // the port's UI for its code, null when the code has none of it

@@ -4,7 +4,7 @@
 // the bottom screen as the stylus. Sound through
 // SDL3.
 //
-//   player [--config <file>] [--setup]
+//   player [--config <file>] [--setup] [--developer]
 //   player <exheader.bin> <code.bin> <recompiled library> <game .3ds> <update .cia> <user folder>
 //
 // The settings live in config.toml (%APPDATA%\runtime by default): the
@@ -52,6 +52,7 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -250,14 +251,19 @@ int fail(const std::string &message) {
     return 1;
 }
 
-// the command line: --config, --setup, or the game's six files as before
-// the settings; the settings read from the config file
+// --developer: the port's developer menu for this run (port_ui.h, PortHost),
+// whatever the settings say; not kept
+bool developer_run = false;
+
+// the command line: --config, --setup, --developer, or the game's six files
+// as before the settings; the settings read from the config file
 void read_settings(int argc, char **argv, Settings &settings, std::filesystem::path &config_file, bool &setup) {
     config_file = frontend::default_path();
     std::vector<std::string> positional;
     for (int i = 1; i < argc; i++) {
         if (!std::strcmp(argv[i], "--config") && i + 1 < argc) config_file = frontend::path_of(argv[++i]);
         else if (!std::strcmp(argv[i], "--setup")) setup = true;
+        else if (!std::strcmp(argv[i], "--developer")) developer_run = true;
         else positional.push_back(argv[i]);
     }
     std::string error;
@@ -625,7 +631,9 @@ int main(int argc, char **argv) {
     if ((g.record || SDL_getenv("RUNTIME_RECORD")) && !recorder.start(config_file, g.user, config.boot_clock_ms, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
-    if (!session.open({g.exheader, g.code, g.library, g.game, g.update, g.user, g.decomp, g.mods}, config, error, on_module)) return fail(error);
+    Session::Files files{g.exheader, g.code, g.library, g.game, g.update, g.user, g.decomp, g.mods};
+    for (const auto &[name, on] : settings.mods) (on ? files.mods_on : files.mods_off).insert(name);
+    if (!session.open(files, config, error, on_module)) return fail(error);
     // the scenes, from the port's file
     frontend::Scenes scenes;
     {
@@ -798,8 +806,27 @@ int main(int argc, char **argv) {
         }
         overlay.options = &session.decomp->options;
     }
+    // the developer menu's pause (PortHost): the game's thread held at a
+    // blank, the clock with it, until it is let go or a step's blanks are
+    // through
+    std::atomic<bool> dev_paused{false};
+    std::atomic<uint64_t> dev_step_until{0}, dev_blanks{0};
+    std::mutex dev_lock;
+    std::condition_variable dev_wake;
     std::thread game([&] {
         system.run([&] {
+            dev_blanks.store(handlers.vblanks, std::memory_order_relaxed);
+            if (dev_paused.load(std::memory_order_relaxed) && handlers.vblanks >= dev_step_until.load()) {
+                auto held = std::chrono::steady_clock::now();
+                {
+                    std::unique_lock lock(dev_lock);
+                    dev_wake.wait(lock, [&] {
+                        return !dev_paused.load() || handlers.vblanks < dev_step_until.load() || quit.load();
+                    });
+                }
+                system.hold_clock(uint64_t(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - held).count()));
+            }
             {
                 std::lock_guard g(input_lock);
                 handlers.input = input;
@@ -838,6 +865,58 @@ int main(int argc, char **argv) {
 
     Dump dump;
     const frontend::Scene *scene_shown = nullptr;
+    // what the port's UI is shown and may do (port_ui.h), from this thread
+    struct Host : frontend::PortHost {
+        Settings &settings;
+        Session &session;
+        std::mutex &modules_lock;
+        std::set<std::string> &loaded;
+        const frontend::Scene *const &scene_shown;
+        std::atomic<bool> &paused_, &quit;
+        std::atomic<uint64_t> &step_until, &blanks_;
+        std::mutex &lock;
+        std::condition_variable &wake;
+        Host(Settings &settings, Session &session, std::mutex &modules_lock, std::set<std::string> &modules,
+             const frontend::Scene *const &scene_shown, std::atomic<bool> &paused, std::atomic<bool> &quit,
+             std::atomic<uint64_t> &step_until, std::atomic<uint64_t> &blanks, std::mutex &lock,
+             std::condition_variable &wake)
+            : settings(settings), session(session), modules_lock(modules_lock), loaded(modules),
+              scene_shown(scene_shown), paused_(paused), quit(quit), step_until(step_until), blanks_(blanks),
+              lock(lock), wake(wake) {}
+        bool developer() const override { return settings.developer || developer_run; }
+        std::vector<std::string> modules() const override {
+            std::lock_guard g(modules_lock);
+            return {loaded.begin(), loaded.end()};
+        }
+        std::string scene() const override { return scene_shown ? scene_shown->name : ""; }
+        uint64_t blanks() const override { return blanks_.load(std::memory_order_relaxed); }
+        bool paused() const override { return paused_.load(); }
+        void pause(bool on) override {
+            {
+                std::lock_guard g(lock);
+                paused_ = on;
+            }
+            wake.notify_all();
+        }
+        void step() override {
+            {
+                std::lock_guard g(lock);
+                step_until = blanks_.load() + 2;
+            }
+            wake.notify_all();
+        }
+        const std::vector<runtime::Mod> &mods() const override { return session.mods; }
+        bool mod_next(const std::string &name) const override {
+            if (auto it = settings.mods.find(name); it != settings.mods.end()) return it->second;
+            for (const runtime::Mod &mod : session.mods) {
+                if (mod.name == name) return mod.enabled;
+            }
+            return false;
+        }
+        void switch_mod(const std::string &name, bool on) override { settings.mods[name] = on; }
+    } host(settings, session, modules_lock, modules, scene_shown, dev_paused, quit, dev_step_until, dev_blanks,
+           dev_lock, dev_wake);
+    if (port_ui) port_ui->host(&host);
     Transition transition;
     // the view last shown, for the mouse; the single screen's panel
     VulkanPresenter::View shown_view;
@@ -966,9 +1045,16 @@ int main(int argc, char **argv) {
             waiting.pop_front();
             dump.take(showing);
         } else if (!settings.video.vsync && !overlay.open) {
-            // nothing new, and no refresh to wait for
-            SDL_Delay(1);
-            continue;
+            // nothing new, and no refresh to wait for; while the developer
+            // menu holds the game, no frame comes, so the menu is drawn
+            // again at about 60 a second to answer the pointer
+            static auto drawn_paused = std::chrono::steady_clock::now();
+            const auto now = std::chrono::steady_clock::now();
+            if (!dev_paused.load(std::memory_order_relaxed) || now - drawn_paused < std::chrono::milliseconds(16)) {
+                SDL_Delay(1);
+                continue;
+            }
+            drawn_paused = now;
         }
 
         // the screens straight from the GPU, the overlay over them at the
@@ -1091,6 +1177,10 @@ int main(int argc, char **argv) {
         if (fresh) tally.shown(done), shown_at = done;
         tally.tick(done, showing, system, handlers, vulkan);
     }
+    {
+        std::lock_guard g(dev_lock); // a paused game let go, to stop
+    }
+    dev_wake.notify_all();
     game.join();
     if (!system.error().empty()) std::fprintf(stderr, "stopped: %s\n", system.error().c_str());
     // where the C had nothing, for the next recompile to take in

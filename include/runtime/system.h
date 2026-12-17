@@ -70,6 +70,10 @@ public:
 
     // the time, in CPU ticks: the host's clock since boot, or the virtual one
     uint64_t ticks() override;
+    // the host's clock held back by nanos: time spent paused (the player's
+    // developer menu) is not the game's, which would see it as blanks to run.
+    // From the game's thread; nothing on the virtual clock
+    void hold_clock(uint64_t nanos) { boot_ += nanos; }
 
     const Config &config() const { return config_; }
 
