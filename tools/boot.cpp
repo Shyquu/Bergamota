@@ -680,8 +680,11 @@ int main(int argc, char **argv) {
             out << line;
         }
     }
+    std::printf("threads: %zu made, %zu records kept\n", system.kernel.thread_count(), system.kernel.threads_kept());
     for (size_t i = 0; i < system.kernel.thread_count(); i++) {
-        Thread &t = system.kernel.thread(static_cast<ThreadId>(i));
+        Thread *kept = system.kernel.thread_if(static_cast<ThreadId>(i));
+        if (!kept) continue;
+        Thread &t = *kept;
         std::printf("thread %zu: status %d, pc 0x%08X, lr 0x%08X\n", i, static_cast<int>(t.status), t.context.r[15],
                     t.context.r[14]);
     }

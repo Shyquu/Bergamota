@@ -175,7 +175,13 @@ public:
 
     Thread *current();
     Thread &thread(ThreadId id) { return *threads_[id]; }
+    // ids given so far (a thread's id is never given again: the game sees it)
     size_t thread_count() const { return threads_.size(); }
+    // the record behind an id, or null once its thread ended and no handle
+    // names it (let go by schedule)
+    Thread *thread_if(ThreadId id) { return id < threads_.size() ? threads_[id].get() : nullptr; }
+    // the records kept: the live threads and the ended ones a handle names
+    size_t threads_kept() const { return threads_.size() - threads_let_go_; }
 
     // for the services: events they signal (vertical blank, GPU interrupts)
     std::pair<ObjectId, Handle> create_event(ResetType reset);
@@ -233,6 +239,11 @@ private:
     // the threads not dead, by id: what the scheduler looks at (a dead one
     // stays in threads_ for the handles that still name it)
     std::vector<ThreadId> live_;
+    // handles' objects naming each thread; an ended thread none names is let
+    // go at the next schedule (off its own fiber), its id left empty
+    std::unordered_map<ThreadId, uint32_t> thread_refs_;
+    std::vector<ThreadId> to_let_go_;
+    size_t threads_let_go_ = 0;
     std::optional<ThreadId> current_;
     std::vector<std::optional<Slot>> slots_;
     std::vector<ObjectId> free_;

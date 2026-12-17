@@ -39,6 +39,7 @@ ThreadId Kernel::start(uint32_t entry, uint32_t stack_top, uint32_t priority) {
 Thread *Kernel::current() { return current_ ? threads_[*current_].get() : nullptr; }
 
 ObjectId Kernel::insert(KObject object) {
+    if (auto *t = std::get_if<ThreadObject>(&object)) thread_refs_[t->id]++;
     Slot slot{std::move(object), 0};
     if (!free_.empty()) {
         ObjectId id = free_.back();
@@ -71,6 +72,13 @@ void Kernel::release(ObjectId id) {
         slots_[id]->refcount--;
     }
     if (slots_[id]->refcount == 0) {
+        if (auto *t = std::get_if<ThreadObject>(&slots_[id]->object)) {
+            auto it = thread_refs_.find(t->id);
+            if (it != thread_refs_.end() && --it->second == 0) {
+                thread_refs_.erase(it);
+                if (threads_[t->id] && threads_[t->id]->status == ThreadStatus::Dead) to_let_go_.push_back(t->id);
+            }
+        }
         slots_[id].reset();
         free_.push_back(id);
     }
@@ -297,6 +305,19 @@ void Kernel::apply_wait_result(Thread &t) {
 }
 
 bool Kernel::schedule() {
+    // the records of ended threads nothing names (not the one running: its
+    // syscall may still be on its way out)
+    for (size_t i = 0; i < to_let_go_.size();) {
+        ThreadId id = to_let_go_[i];
+        if ((current_ && *current_ == id) || thread_refs_.count(id) || !threads_[id]) {
+            if (!threads_[id] || thread_refs_.count(id)) to_let_go_.erase(to_let_go_.begin() + i);
+            else i++;
+            continue;
+        }
+        threads_[id].reset();
+        threads_let_go_++;
+        to_let_go_.erase(to_let_go_.begin() + i);
+    }
     uint64_t now = clock_.ticks();
     for (ThreadId id : live_) {
         try_satisfy_wait(*threads_[id], now);
@@ -346,6 +367,8 @@ void Kernel::end_thread(Thread &t) {
     t.wait_result.reset();
     t.wait_syscall = WaitSyscall::None;
     live_.erase(std::lower_bound(live_.begin(), live_.end(), t.id));
+    // nothing names it: its record goes at the next schedule
+    if (!thread_refs_.count(t.id)) to_let_go_.push_back(t.id);
     // its TLS goes to the next thread made; the games make and end threads
     // all the time (thousands in an hour)
     hooks_.free_tls(t.tls);
