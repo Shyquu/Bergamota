@@ -1070,6 +1070,10 @@ int main(int argc, char **argv) {
             scale_wanted = want;
             scale_since = std::chrono::steady_clock::now();
         } else if (std::chrono::steady_clock::now() - scale_since > std::chrono::milliseconds(500)) {
+            // RUNTIME_STATS: each change of the drawing scale, with the window's pixels
+            if (std::abs(vulkan.scale.load() - scale_wanted) > 0.01f && SDL_getenv("RUNTIME_STATS"))
+                std::printf("scale %.2f -> %.2f (window %dx%d, %s) at blank %llu\n", vulkan.scale.load(), scale_wanted, pw, ph,
+                            both ? "both screens" : "one", (unsigned long long)handlers.vblanks);
             vulkan.scale = scale_wanted;
         }
         // the outlines: "auto" thin once drawn larger than the console's
