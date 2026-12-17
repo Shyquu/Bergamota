@@ -117,6 +117,11 @@ public:
     // the frames' pictures read back to the CPU (boot's shots, a dump):
     // without, only the GPU's copies for a presenter
     std::atomic<bool> cpu_pictures{true};
+    // each draw waits for the fragment shader made for its state, never drawn
+    // with the generic one meanwhile: the same pixels whenever the
+    // translator's threads finish (boot on the virtual clock). RUNTIME_WAIT_FRAG
+    // (1 or 0) overrides it; set before the first frame
+    void wait_for_shaders(bool on);
 
     struct Impl;
 

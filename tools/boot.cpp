@@ -215,6 +215,8 @@ int main(int argc, char **argv) {
             if (env("RUNTIME_CPU_PICTURES") && *env("RUNTIME_CPU_PICTURES") == '0') vulkan->cpu_pictures = false;
             // RUNTIME_SCALE=n: the buffers drawn n times as large each way (the shots stay the console's size)
             if (env("RUNTIME_SCALE")) vulkan->scale = float(std::atof(env("RUNTIME_SCALE")));
+            // on the virtual clock the same pixels every run, as the game's state is
+            vulkan->wait_for_shaders(config.virtual_clock);
             // RUNTIME_SHADER_CACHE=folder: the translated vertex programs kept across runs
             if (env("RUNTIME_SHADER_CACHE")) vulkan->cache_in(env("RUNTIME_SHADER_CACHE"));
             // RUNTIME_TEXTURES=folder[;folder...]: texture packs, as the player

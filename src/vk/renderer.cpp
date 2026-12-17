@@ -175,4 +175,8 @@ void VulkanRenderer::sync(uint32_t paddr, uint32_t size, bool write) {
     stats.time_sync += since(t);
 }
 
+void VulkanRenderer::wait_for_shaders(bool on) {
+    if (!std::getenv("RUNTIME_WAIT_FRAG")) impl_->wait_frag = on;
+}
+
 } // namespace runtime
