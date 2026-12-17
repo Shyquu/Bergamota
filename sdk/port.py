@@ -211,7 +211,7 @@ def cmd_symbols(port, args, game=None):
 def cmd_native(port, args, game=None):
     """the port's code built for the game; its folder, None without code"""
     game = game or args.picked
-    if not port.native_sources() and not getattr(args, "extra", None):
+    if not port.native_sources(game) and not getattr(args, "extra", None):
         say(f"{port.name} has no native code ({', '.join(short(s, port.root) for s in port.sources)})")
         return None
     origin = port.game(game.native_from) if game.native_from else game
@@ -233,7 +233,8 @@ def cmd_native(port, args, game=None):
     symbol_files = ([os.path.join(starts, "executable.txt")] if starts else []) + port.symbols
     native.build(out, port.sources, extra=getattr(args, "extra", None) or (),
                  includes=port.includes + (getattr(args, "includes", None) or []), symbol_files=symbol_files,
-                 starts=starts, program=origin_files.unpacked or None, base=port.base, root=port.root, **carry)
+                 starts=starts, program=origin_files.unpacked or None, base=port.base, root=port.root,
+                 mods=port.mods(game), **carry)
     return out
 
 
@@ -294,6 +295,8 @@ def cmd_play(port, args):
         g["decomp"] = decomp
     if os.path.exists(os.path.join(port.root, "single-screen.toml")):
         g["layouts"] = os.path.join(port.root, "single-screen.toml")
+    if os.path.isdir(port.mods_folder):
+        g["mods"] = port.mods_folder
     config = build_dir(port, f"player-{game.title}.toml")
     with open(config, "w", encoding="utf-8") as f:
         f.write(f"# written by port.py play for {game.name}; saves in {user}\n")
@@ -324,6 +327,8 @@ def cmd_boot(port, args):
         env.setdefault("RUNTIME_DECOMP", decomp)
     if os.path.exists(os.path.join(port.root, "single-screen.toml")):
         env.setdefault("RUNTIME_LAYOUTS", os.path.join(port.root, "single-screen.toml"))
+    if os.path.isdir(port.mods_folder):
+        env.setdefault("RUNTIME_MODS", port.mods_folder)
     if args.frames:
         env["RUNTIME_FRAMES"] = str(args.frames)
     run([program(args, "boot"), os.path.join(files.unpacked, "exheader.bin"), code, library, str(args.seconds),

@@ -416,12 +416,19 @@ def carry_over(objects, names, reference, game, out, log):
 
 
 def build(out, sources, extra=(), includes=(), symbol_files=(), starts=None, program=None, base=BASE,
-          game=None, reference=None, root=None, host_symbols=("port_",), log=print):
+          game=None, reference=None, root=None, host_symbols=("port_",), mods=(), log=print):
     """builds sources (files and folders: the port's) and extra (files and
     folders whose functions lose to the port's) into out; the numbers of
-    files and replaced functions. Raises BuildError."""
+    files and replaced functions. mods: (name, files and folders) of the
+    port's mods (docs/mods.md), built in with the port's code, their hooks,
+    patches and options in decomp.txt under "mod <name>", which the runtime
+    leaves out when the mod is off. Raises BuildError."""
     os.makedirs(out, exist_ok=True)
-    port_sources = sources_in(sources)
+    mod_of_source = {}
+    for name, paths in mods:
+        for source in sources_in(paths):
+            mod_of_source[source] = name
+    port_sources = sources_in(sources) + sorted(mod_of_source)
     all_sources = sources_in(extra) + port_sources
     if not all_sources:
         raise BuildError("no .c or .cpp to build")
@@ -470,6 +477,14 @@ def build(out, sources, extra=(), includes=(), symbol_files=(), starts=None, pro
         if not objects:
             raise BuildError("nothing left to build for this game")
 
+    # each mod's names, by what its objects define (after carry_over's renames)
+    mod_of_name = {}
+    for source, mod in mod_of_source.items():
+        object_file = object_of(source, out, root)
+        if object_file in objects:
+            for line in run([tool("llvm-nm"), "--defined-only", "--format=posix", object_file]).splitlines():
+                mod_of_name[line.split()[0]] = mod
+
     # the run-time helpers, when the code needs one no symbol file gives
     helpers = os.path.join(out, "_sdk_aeabi.o")
     run([tool("clang"), *flags, "-x", "c", "-std=gnu11", "-c", HELPERS, "-o", helpers])
@@ -501,6 +516,9 @@ def build(out, sources, extra=(), includes=(), symbol_files=(), starts=None, pro
             returns[m.group(2)] = kind_of(m.group(1))
 
     hooks, entries, module_hooks, imports, symbols, patches, options = [], [], [], [], [], [], []
+    # the mod a hook (by the address replaced, as in the reference), a module's
+    # hook (module, offset), a patch (address) or an option (name) is of
+    hook_mod, module_hook_mod, patch_mod, option_mod = {}, {}, {}, {}
     flat = open(os.path.join(out, "decomp.bin"), "rb").read()
     for line in run([tool("llvm-nm"), "--defined-only", "--format=posix", elf]).splitlines():
         name, kind, address = line.split()[:3]
@@ -513,11 +531,13 @@ def build(out, sources, extra=(), includes=(), symbol_files=(), starts=None, pro
             at = int(address, 16) - base
             text = flat[at:flat.index(b"\0", at)].decode("utf-8")
             options.append((int(address, 16), f"port_{m.group(1)}", " ".join(text.split("\n"))))
+            option_mod[f"port_{m.group(1)}"] = mod_of_name.get(name, "")
             continue
         # a word of the game's the port changes, to the constant's value
         m = re.fullmatch(r"port_patch_(?:0x)?([0-9A-Fa-f]{8})", name)
         if m:
             patches.append((int(m.group(1), 16), struct.unpack_from("<I", flat, int(address, 16) - base)[0]))
+            patch_mod[int(m.group(1), 16)] = mod_of_name.get(name, "")
             continue
         # variables the host reads or writes (the widescreen's
         # port_top_aspect, a port's UI's)
@@ -534,27 +554,41 @@ def build(out, sources, extra=(), includes=(), symbol_files=(), starts=None, pro
         if m:
             module_hooks.append((m.group(2), int(m.group(3), 16) | (1 if m.group(1) else 0), int(address, 16),
                                  returns.get(name, "int")))
+            module_hook_mod[(m.group(2), int(m.group(3), 16) | (1 if m.group(1) else 0))] = mod_of_name.get(name, "")
         m = re.fullmatch(r"r(t?)_([0-9A-Fa-f]{8})", name)
         if m:
             hooks.append((int(m.group(2), 16) | (1 if m.group(1) else 0), int(address, 16), returns.get(name, "int")))
+            hook_mod[int(m.group(2), 16) | (1 if m.group(1) else 0)] = mod_of_name.get(name, "")
     hooks, module_hooks = fits(hooks, module_hooks, starts, program, log)
     if mapping is not None:
         # checked where the addresses are from (the code is the same there),
         # written for the game built for
+        hook_mod = {mapping[old]: mod for old, mod in hook_mod.items() if old in mapping}
+        patch_mod = {mapping[at]: mod for at, mod in patch_mod.items() if at in mapping}
         hooks = [(mapping[old], new, kind) for old, new, kind in hooks]
         patches = [(mapping[at], mapping.get(value, value)) for at, value in patches]
     with open(os.path.join(out, "decomp.txt"), "w", encoding="utf-8") as f:
         f.write(f"base 0x{base:08X}\n")
         f.write("".join(f"entry 0x{address:08X}\n" for address in sorted(set(entries))))
-        f.write("".join(f"hook 0x{old:08X} 0x{new:08X} {kind}\n" for old, new, kind in sorted(hooks)))
-        f.write("".join(f"patch 0x{at:08X} 0x{value:08X}\n" for at, value in sorted(patches)))
-        f.write("".join(f"module_hook {module}.cro 0x{offset:08X} 0x{new:08X} {kind}\n"
-                        for module, offset, new, kind in sorted(module_hooks)))
         f.write("".join(f"module_import {module}.cro 0x{offset:08X} 0x{slot:08X}{segment}\n"
                         for module, offset, slot, segment in sorted(imports)))
         f.write("".join(f"symbol {name} 0x{address:08X}\n" for name, address in sorted(symbols)))
-        # in the order the code has them, which the menus keep
-        f.write("".join(f"option {name} {text}\n" for _, name, text in sorted(options)))
+        # the port's own, then each mod's after its "mod" line
+        for mod in [""] + [name for name, _ in mods]:
+            here_hooks = [h for h in sorted(hooks) if hook_mod.get(h[0], "") == mod]
+            here_patches = [p for p in sorted(patches) if patch_mod.get(p[0], "") == mod]
+            here_module_hooks = [h for h in sorted(module_hooks) if module_hook_mod.get((h[0], h[1]), "") == mod]
+            here_options = [o for o in sorted(options) if option_mod.get(o[1], "") == mod]
+            if mod:
+                if not (here_hooks or here_patches or here_module_hooks or here_options):
+                    continue
+                f.write(f"mod {mod}\n")
+            f.write("".join(f"hook 0x{old:08X} 0x{new:08X} {kind}\n" for old, new, kind in here_hooks))
+            f.write("".join(f"patch 0x{at:08X} 0x{value:08X}\n" for at, value in here_patches))
+            f.write("".join(f"module_hook {module}.cro 0x{offset:08X} 0x{new:08X} {kind}\n"
+                            for module, offset, new, kind in here_module_hooks))
+            # in the order the code has them, which the menus keep
+            f.write("".join(f"option {name} {text}\n" for _, name, text in here_options))
     size = os.path.getsize(os.path.join(out, "decomp.bin"))
     log(f"{len(ordered)} files, {size} bytes at 0x{base:08X}, "
         f"{len(hooks) + len(module_hooks)} replaced functions, {len(patches)} patches, {len(options)} options -> {out}")

@@ -260,6 +260,8 @@ class Port:
                 self.files.append((self.path(item["from"]), item["to"]))
             else:
                 self.files.append((self.path(item[0]), item[1]))
+        # the port's mods (docs/mods.md): a folder each, with its mod.toml
+        self.mods_folder = self.path(t.get("mods", {}).get("folder", "mods"))
         self.readme = self.path(package.get("readme", "packaging/README.md"))
         self.third_party = self.path(package.get("third_party", "packaging/THIRD_PARTY.md"))
 
@@ -278,13 +280,39 @@ class Port:
                 return found[0]
         return None
 
-    def native_sources(self):
+    def native_sources(self, game=None):
         files = []
-        for folder in self.sources:
-            if os.path.isdir(folder):
+        for folder in self.sources + [p for _, paths in self.mods(game) for p in paths]:
+            if os.path.isfile(folder) and folder.endswith((".c", ".cpp")):
+                files.append(folder)
+            elif os.path.isdir(folder):
                 for f, _, names in os.walk(folder):
                     files += [os.path.join(f, n) for n in names if n.endswith((".c", ".cpp"))]
         return sorted(files)
+
+    def mods(self, game=None):
+        """(name, native code's files and folders) of each mod for the game
+        (every game's without one), in order: mod.toml's order, then the
+        name. Every mod's code is built, on or off: the runtime leaves out
+        the ones off (their mod.toml's enabled, or the player's switch)."""
+        found = []
+        if not os.path.isdir(self.mods_folder):
+            return found
+        for name in sorted(os.listdir(self.mods_folder)):
+            folder = os.path.join(self.mods_folder, name)
+            toml = os.path.join(folder, "mod.toml")
+            if not os.path.isfile(toml):
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+                raise PortError(f"mods/{name}: a mod's folder is named with letters, digits, '.', '_' or '-' "
+                                "(decomp.txt and the switches know it by it)")
+            t = load_toml(toml)
+            games = [g.upper() for g in t.get("games", [])]
+            if game is not None and games and game.title.upper() not in games:
+                continue
+            native = t.get("native", ["native"] if os.path.isdir(os.path.join(folder, "native")) else [])
+            found.append((t.get("order", 0), name, [os.path.normpath(os.path.join(folder, p)) for p in native]))
+        return [(name, paths) for _, name, paths in sorted(found)]
 
 
 def find_root(start):

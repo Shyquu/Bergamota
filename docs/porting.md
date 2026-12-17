@@ -189,6 +189,7 @@ One item a line, numbers in hex with `0x`:
 | `symbol <name> <address>` | a variable the host reads or writes |
 | `option <symbol> bool <default> <label>\|<help>` | a toggle |
 | `option <symbol> int <default> <min> <max> <label>\|<help>` | a number |
+| `mod <name>` | the hook, patch, module_hook and option lines after it are that mod's (`docs/mods.md`), left out when it is off; `mod` alone: the port's own again |
 
 The runtime ignores lines it does not know (a newer builder's).
 
@@ -205,6 +206,9 @@ sources = ["native"]         # folders of C, the port's
 include = []                 # more include folders
 symbols = ["tools/ghidra/names-us-v1.2.txt"]   # name address kind (f, t, l) a line
 base = 0x07800000            # where the code loads
+
+[mods]                       # the port's mods (docs/mods.md)
+folder = "mods"              # a folder each, with its mod.toml (the default)
 
 [package]                    # port.py package's
 ui = "frontend"              # host code built into the player (frontend/port_ui.h)
@@ -370,6 +374,7 @@ changing it means:
 | `port.toml`'s keys | here, `sdk/portfile.py`, `launcher/port.h` |
 | the names and macros of native code | `sdk/include/port.h` |
 | `decomp.txt`'s lines | here, `src/decomp.cpp` |
+| `mod.toml` and a mod's folders | `docs/mods.md`, `src/mods.cpp` |
 | the host symbols the player writes (`port_top_aspect`, options) | here, `frontend/player.cpp` |
 | a port's UI | `frontend/port_ui.h` |
 | `single-screen.toml` | `frontend/scenes.h` |
