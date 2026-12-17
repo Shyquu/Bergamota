@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace runtime {
@@ -349,7 +351,14 @@ void Audio::tick(Memory &m) {
     std::array<QuadFrame, 3> mixes{};
     for (uint32_t i = 0; i < voices_.size(); i++) {
         Voice &v = voices_[i];
+        const bool was_enabled = v.enabled;
+        const size_t queued = v.queue.size();
         parse_config(v, m, CONFIGURATIONS + read * REGION + i * CONFIG_SIZE, COEFFICIENTS + read * REGION + i * COEFFICIENTS_SIZE);
+        // RUNTIME_DSP_LOG=1: a voice turned on or off or given buffers, at
+        // which audio frame (as Zakuro's debug log, to line the two up)
+        if (log_voices_ && (v.enabled != was_enabled || v.queue.size() > queued))
+            std::fprintf(stderr, "dsp: frame %llu voice %u %s, %zu queued\n", (unsigned long long)(made / (FRAME_SAMPLES * 2)), i,
+                         v.enabled ? "on" : "off", v.queue.size());
         if (v.enabled) play_frame(v, m);
         mix_into(v, mixes);
         write_status(v, m, STATUSES + write * REGION + i * STATUS_SIZE);

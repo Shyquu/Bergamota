@@ -367,7 +367,11 @@ void Services::tick(System &system) {
     constexpr uint64_t MOST_BEHIND = DSP_FRAME_TICKS * 20;
     dsp_.next_frame += DSP_FRAME_TICKS;
     if (now > dsp_.next_frame + MOST_BEHIND) {
-        dsp_dropped += (now - MOST_BEHIND - dsp_.next_frame) / DSP_FRAME_TICKS;
+        const uint64_t lost = (now - MOST_BEHIND - dsp_.next_frame) / DSP_FRAME_TICKS;
+        dsp_dropped += lost;
+        // RUNTIME_DSP_LOG=1: each time frames are let go, at which blank
+        if (lost && std::getenv("RUNTIME_DSP_LOG"))
+            std::fprintf(stderr, "dsp: %llu frames let go at blank %llu\n", (unsigned long long)lost, (unsigned long long)vblanks);
         dsp_.next_frame = now - MOST_BEHIND;
     }
     dsp_frames++;

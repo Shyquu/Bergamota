@@ -586,7 +586,9 @@ int main(int argc, char **argv) {
     {
         int peak = 0;
         for (int16_t s : handlers.audio.output) peak = std::max(peak, std::abs(int(s)));
-        std::printf("sound: peak %d over the last %zu samples\n", peak, handlers.audio.output.size() / 2);
+        std::printf("sound: peak %d over the last %zu samples; %llu DSP frames made, %llu let go\n", peak,
+                    handlers.audio.output.size() / 2, (unsigned long long)handlers.dsp_frames,
+                    (unsigned long long)handlers.dsp_dropped);
     }
     std::printf("time: code %.1f s, interpreter %.1f s, syscalls %.1f s, scheduler %.1f s, outside %.1f s; %llu slices, %llu syscalls\n",
                 system.profile.code, system.profile.interpreter, system.profile.syscalls, system.profile.schedule,

@@ -7,6 +7,7 @@
 #define RUNTIME_AUDIO_H
 
 #include <array>
+#include <cstdlib>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -73,6 +74,7 @@ public:
 
 private:
     std::array<Voice, 24> voices_;
+    const bool log_voices_ = std::getenv("RUNTIME_DSP_LOG") != nullptr;
     // the mixer
     float volume_[3]{};
     bool aux_[2]{};
