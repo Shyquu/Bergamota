@@ -63,8 +63,14 @@ struct Settings {
         std::string aspect = "original";
         // the resolution drawn at: "native" (the console's), a size such as
         // "1920x1080" the screens are drawn to fill, or "window" (the
-        // window's own); the 3DS's pixels then scale by a fraction
+        // window's own); the 3DS's pixels then scale by a fraction. On a Mac
+        // the window's: its windows have Retina's pixels, which the console's
+        // 400x240 upscaled leaves blurred
+#if defined(__APPLE__)
+        std::string resolution = "window";
+#else
         std::string resolution = "native";
+#endif
         bool antialias = false; // FXAA over the screens
         // texture packs, Azahar's as they are (load/textures/<title id>
         // beside the settings, Azahar's own, textures/ from before;

@@ -91,6 +91,15 @@ void load_vulkan_for_sdl() {
 }
 #endif
 
+// the game's windows: on a Mac with the display's own pixels (Retina's,
+// twice the points), which the presenter, the touches and the overlay take
+// through SDL_GetWindowSizeInPixels and SDL_GetWindowPixelDensity
+#if defined(__APPLE__)
+constexpr SDL_WindowFlags WINDOW_FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#else
+constexpr SDL_WindowFlags WINDOW_FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN;
+#endif
+
 // a phone has no windows: the whole screen always, Android's bars hidden
 #ifdef __ANDROID__
 constexpr bool ON_PHONE = true;
@@ -549,7 +558,7 @@ int main(int argc, char **argv) {
 #if defined(__APPLE__)
     load_vulkan_for_sdl();
 #endif
-    SDL_Window *window = SDL_CreateWindow("runtime", 400 * SCALE, 480 * SCALE, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
+    SDL_Window *window = SDL_CreateWindow("runtime", 400 * SCALE, 480 * SCALE, WINDOW_FLAGS);
     to_front(window);
     SDL_Renderer *renderer = SDL_CreateRenderer(window, nullptr);
     if (!window || !renderer) return fail(std::string("SDL: ") + SDL_GetError());
@@ -608,7 +617,7 @@ int main(int argc, char **argv) {
         SDL_GetWindowPosition(window, &x, &y);
         SDL_GetWindowSize(window, &w, &h);
         SDL_DestroyWindow(window);
-        window = SDL_CreateWindow(session.title.empty() ? "runtime" : session.title.c_str(), w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
+        window = SDL_CreateWindow(session.title.empty() ? "runtime" : session.title.c_str(), w, h, WINDOW_FLAGS);
         if (!window) return fail(std::string("SDL: ") + SDL_GetError());
         SDL_SetWindowPosition(window, x, y);
         to_front(window);
@@ -834,7 +843,16 @@ int main(int argc, char **argv) {
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_AC_BACK && !event.key.repeat)
                 overlay.open = !overlay.open;
 #endif
-            if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_F11 && !event.key.repeat) {
+            bool fullscreen_key = event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_F11 && !event.key.repeat;
+#if defined(__APPLE__)
+            // a Mac's own keys beside F11 (the system's there) and F1: Cmd+F
+            // and Ctrl+Cmd+F for full screen, Cmd+, for the menu (settings)
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && (event.key.mod & SDL_KMOD_GUI)) {
+                if (event.key.scancode == SDL_SCANCODE_F) fullscreen_key = true;
+                if (event.key.scancode == SDL_SCANCODE_COMMA) overlay.open = !overlay.open;
+            }
+#endif
+            if (fullscreen_key) {
                 settings.video.fullscreen = !settings.video.fullscreen;
                 SDL_SetWindowFullscreen(window, settings.video.fullscreen || ON_PHONE);
             }
