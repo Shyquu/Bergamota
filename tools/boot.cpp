@@ -71,6 +71,7 @@
 #include <SDL3/SDL.h>
 
 #include "../frontend/layouts.h"
+#include "../frontend/replay.h"
 #include "../frontend/port_ui.h"
 #include "../frontend/raster_ui.h"
 #include "../frontend/scenes.h"
@@ -99,42 +100,6 @@ std::vector<uint8_t> read_file(const char *path) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-// a Zakuro recording: the clock it started at, and a line per change of
-// input, from the frame it starts at
-struct Replay {
-    uint64_t clock = 0;
-    struct Change {
-        uint64_t frame;
-        uint32_t buttons;
-        float x, y;
-        int tx, ty;
-    };
-    std::vector<Change> changes;
-    size_t next = 0;
-    Change current{0, 0, 0, 0, -1, -1};
-
-    bool open(const char *path) {
-        std::ifstream in(path);
-        std::string line;
-        if (!std::getline(in, line) || line.rfind("clock ", 0) != 0) return false;
-        clock = std::stoull(line.substr(6));
-        while (std::getline(in, line)) {
-            std::istringstream fields(line);
-            Change c;
-            std::string buttons;
-            if (fields >> c.frame >> buttons >> c.x >> c.y >> c.tx >> c.ty) {
-                c.buttons = uint32_t(std::stoul(buttons, nullptr, 16));
-                changes.push_back(c);
-            }
-        }
-        return true;
-    }
-    const Change &at(uint64_t frame) {
-        while (next < changes.size() && changes[next].frame <= frame) current = changes[next++];
-        return current;
-    }
-};
-
 const char *env(const char *name) {
     const char *value = std::getenv(name);
     return value && *value ? value : nullptr;
@@ -150,7 +115,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     double seconds = argc > 4 ? std::atof(argv[4]) : 10;
-    Replay replay;
+    frontend::Replay replay;
     const char *replay_path = env("RUNTIME_REPLAY"), *shots_dir = env("RUNTIME_SHOTS");
     // a player's recording folder (game.record): its input.rec; its user/
     // copied for the run is the user folder to give

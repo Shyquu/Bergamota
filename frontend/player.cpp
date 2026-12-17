@@ -18,6 +18,7 @@
 
 #include "port_ui.h"
 #include "layouts.h"
+#include "replay.h"
 #include "scenes.h"
 #include "settings.h"
 #include "touch.h"
@@ -476,6 +477,27 @@ struct Dump {
     }
 };
 
+// RUNTIME_TIMES=file: each vertical blank the game's thread reaches, with the
+// host's time, "<blank> <microseconds since the first>", to see whether the
+// window keeps the console's 59.83 blanks a second (30 game frames); off
+// unless set
+struct BlankTimes {
+    std::ofstream out;
+    uint64_t last = ~0ull;
+    std::chrono::steady_clock::time_point start;
+
+    BlankTimes() {
+        if (const char *file = SDL_getenv("RUNTIME_TIMES")) out.open(frontend::path_of(file));
+    }
+    void take(uint64_t blank) {
+        if (!out.is_open() || blank == last) return;
+        auto now = std::chrono::steady_clock::now();
+        if (last == ~0ull) start = now;
+        last = blank;
+        out << blank << ' ' << std::chrono::duration_cast<std::chrono::microseconds>(now - start).count() << '\n';
+    }
+};
+
 // how each second went: for the overlay's corner, RUNTIME_STATS's line, and
 // the first draw of a session asking for what the renderer does not do yet,
 // noted beside the config so any session tells
@@ -591,7 +613,15 @@ int main(int argc, char **argv) {
     };
     // recording: the saves copied before the game reads them
     Recorder recorder;
-    const Config config{};
+    // RUNTIME_REPLAY=file: a recording's input (frontend/replay.h) in place of
+    // the keyboard's, the gamepad's and the touches, blank by blank, and its
+    // clock the console's, as boot plays it; to time the window on known
+    // input. Off unless set
+    frontend::Replay replay;
+    const char *replay_path = SDL_getenv("RUNTIME_REPLAY");
+    if (replay_path && !replay.open(replay_path)) return fail(std::string("bad recording ") + replay_path);
+    Config config{};
+    if (replay_path) config.boot_clock_ms = replay.clock;
     if ((g.record || SDL_getenv("RUNTIME_RECORD")) && !recorder.start(config_file, g.user, config.boot_clock_ms, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -735,6 +765,7 @@ int main(int argc, char **argv) {
     // input and shows the frames, so none of it stops the game
     std::mutex input_lock;
     Input input;
+    BlankTimes blank_times;
     std::atomic<bool> quit{false};
     // the top screen's shape for the port's widescreen (a game's code that
     // has port_top_aspect frames its 3D wider, Solstice's native/widescreen.c):
@@ -773,6 +804,15 @@ int main(int argc, char **argv) {
                 std::lock_guard g(input_lock);
                 handlers.input = input;
             }
+            if (replay_path) {
+                const frontend::Replay::Change &in = replay.at(handlers.vblanks);
+                handlers.input.buttons = in.buttons;
+                handlers.input.circle_x = in.x;
+                handlers.input.circle_y = in.y;
+                handlers.input.touch.reset();
+                if (in.tx >= 0) handlers.input.touch = std::make_pair(uint16_t(in.tx), uint16_t(in.ty));
+            }
+            blank_times.take(handlers.vblanks);
             recorder.take(handlers.vblanks, handlers.input);
             if (!cheats_on.empty() && handlers.vblanks != cheat_blank) {
                 cheat_blank = handlers.vblanks;
