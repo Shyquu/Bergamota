@@ -113,6 +113,7 @@ bool Session::open(const Files &files, Config config, std::string &error,
     }
     if (!files.update.empty()) fs->update_romfs = find_romfs(path_of(files.update), error);
     services->fs = fs.get();
+    fs->frames = &services->dsp_frames;
     // the decomp in place of the functions it replaces: recompiled with the
     // library, or in the interpreter where the library does not have it
     if (!files.decomp.empty()) {

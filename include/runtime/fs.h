@@ -36,6 +36,9 @@ public:
 
     // fs:USER, FSFile and FSDirectory
     bool handle(System &system, Thread &thread, CommandBuffer &b, const std::string &service, uint32_t subhandle);
+    // RUNTIME_FS_LOG=1: each read printed with this count (the DSP frames
+    // made, so reads line up with RUNTIME_DSP_LOG's voices); set by the session
+    const uint64_t *frames = nullptr;
 
 private:
     enum class Backing { Rom, Host, Memory };

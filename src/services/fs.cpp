@@ -1,6 +1,8 @@
 // fs:USER. Translated from Zakuro's services/fs.rs and host_archive.rs,
 // and zakuro-fs (Rust, MIT, Copyright (c) 2026 fearkov; see LICENSE-zakuro).
 
+#include <cstdlib>
+#include <cstdio>
 #include "runtime/fs.h"
 
 #include <algorithm>
@@ -484,6 +486,10 @@ bool Fs::file(System &system, Thread &thread, CommandBuffer &b, uint32_t id) {
             m.write_bytes(dest, data.data(), count);
             read = count;
         }
+        static const bool log_reads = std::getenv("RUNTIME_FS_LOG") != nullptr;
+        if (log_reads)
+            std::fprintf(stderr, "fs: file %u read offset 0x%llX size 0x%X at DSP frame %llu\n", id, (unsigned long long)offset,
+                         size, (unsigned long long)(frames ? *frames : 0));
         b.set(0, header(command, 2, 2));
         b.set(1, result::SUCCESS);
         b.set(2, read);
