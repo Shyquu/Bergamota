@@ -24,7 +24,11 @@ class AsyncGpu : public Gpu {
 public:
     // inner: the renderer the thread drives (pica::Pica); memory: its page
     // guards, whose syncs wait for the queue
-    AsyncGpu(Gpu &inner, Memory &memory);
+    // ordered: the game sees each interrupt at a point of its own time
+    // (take_interrupts), the same from run to run; for the virtual clock,
+    // where the run is meant to repeat. RUNTIME_GPU_INTERRUPTS=ordered|free
+    // overrides it
+    AsyncGpu(Gpu &inner, Memory &memory, bool ordered = false);
     ~AsyncGpu() override;
 
     void write_register(uint32_t offset, uint32_t value) override;
@@ -76,6 +80,11 @@ private:
     uint64_t blank_ = 0;
     std::vector<uint8_t> done_;
     bool busy_ = false, stop_ = false;
+    // interrupts queued and not yet done; take_interrupts waits for them
+    // when ordered, so the game sees each one at a point of its own time,
+    // not whenever this thread got there
+    uint64_t interrupts_pending_ = 0;
+    bool free_interrupts_ = false;
     std::thread thread_;
 };
 

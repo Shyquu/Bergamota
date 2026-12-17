@@ -260,7 +260,7 @@ int main(int argc, char **argv) {
         // the GPU on a thread of its own, as the player runs it; RUNTIME_ASYNC=0
         // keeps it on the game's
         if (!(env("RUNTIME_ASYNC") && *env("RUNTIME_ASYNC") == '0')) {
-            async = std::make_unique<AsyncGpu>(*pica_gpu, system.memory);
+            async = std::make_unique<AsyncGpu>(*pica_gpu, system.memory, config.virtual_clock);
             handlers.gpu = async.get();
             // on the virtual clock, time waits for it as it waits for the game
             system.settle = [&] {

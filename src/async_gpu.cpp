@@ -3,6 +3,8 @@
 #include "runtime/async_gpu.h"
 
 #include <chrono>
+#include <cstdlib>
+#include <string>
 
 namespace runtime {
 
@@ -11,7 +13,11 @@ namespace {
 enum : uint8_t { NONE = 0xFF };
 } // namespace
 
-AsyncGpu::AsyncGpu(Gpu &inner, Memory &memory) : inner_(inner), memory_(memory) {
+AsyncGpu::AsyncGpu(Gpu &inner, Memory &memory, bool ordered) : inner_(inner), memory_(memory) {
+    const char *mode = std::getenv("RUNTIME_GPU_INTERRUPTS");
+    if (mode && std::string(mode) == "ordered") ordered = true;
+    if (mode && std::string(mode) == "free") ordered = false;
+    free_interrupts_ = !ordered;
     // the CPU touching what the GPU drew: the queue runs out first, then the
     // renderer brings it down, alone
     guarded_ = memory_.gpu_sync;
@@ -52,7 +58,7 @@ void AsyncGpu::run() {
         }
         {
             std::lock_guard g(lock_);
-            if (item.interrupt != NONE) done_.push_back(item.interrupt);
+            if (item.interrupt != NONE) done_.push_back(item.interrupt), interrupts_pending_--;
             busy_ = false;
         }
         idle_.notify_all();
@@ -62,6 +68,7 @@ void AsyncGpu::run() {
 void AsyncGpu::push(uint8_t interrupt, std::function<void()> work) {
     {
         std::lock_guard g(lock_);
+        if (interrupt != NONE) interrupts_pending_++;
         queue_.push_back({interrupt, std::move(work)});
     }
     wake_.notify_one();
@@ -85,8 +92,18 @@ bool AsyncGpu::settled() {
     return queue_.empty() && !busy_ && done_.empty();
 }
 
+// ordered: every interrupt queued so far, done: the game sees each at the
+// first look after it was asked for, as with the GPU on the game's thread
+// (the same from run to run); the work queued after the last one still runs
+// beside the game. Free: those done by now, whenever this thread got to
+// them (faster in real time, not the same from run to run)
 void AsyncGpu::take_interrupts(std::vector<uint8_t> &out) {
-    std::lock_guard g(lock_);
+    std::unique_lock g(lock_);
+    if (!free_interrupts_ && interrupts_pending_) {
+        auto started = std::chrono::steady_clock::now();
+        idle_.wait(g, [this] { return stop_ || !interrupts_pending_; });
+        waited += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    }
     out.insert(out.end(), done_.begin(), done_.end());
     done_.clear();
 }
