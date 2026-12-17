@@ -118,8 +118,14 @@ inline std::filesystem::path path_of(const std::string &utf8) {
     return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
 }
 
-// %APPDATA%\runtime\config.toml and its kin elsewhere
+// the folder for the settings (and, in an app, the saves): %APPDATA%\runtime
+// and its kin elsewhere; on a Mac inside an app, ~/Library/Application
+// Support/<the app's name>/ instead
+std::filesystem::path default_folder();
+// default_folder()/config.toml
 std::filesystem::path default_path();
+// the app's name on a Mac when the player runs inside one, else ""
+std::string app_name();
 
 // a missing file gives the defaults; false and error for one that does not parse
 bool load(const std::filesystem::path &path, Settings &settings, std::string &error);

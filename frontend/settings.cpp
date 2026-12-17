@@ -4,7 +4,12 @@
 #include <toml++/toml.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
+
+#if defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 
 namespace frontend {
 
@@ -35,13 +40,33 @@ bool Settings::game_ready() const {
     return true;
 }
 
-std::filesystem::path default_path() {
+std::string app_name() {
+#if defined(__APPLE__)
+    // the app's own name (Info.plist's CFBundleName) when the player runs
+    // inside one; a bare program has a main bundle too, with no name
+    if (CFBundleRef bundle = CFBundleGetMainBundle()) {
+        CFStringRef name = static_cast<CFStringRef>(CFBundleGetValueForInfoDictionaryKey(bundle, kCFBundleNameKey));
+        char utf8[256];
+        if (name && CFGetTypeID(name) == CFStringGetTypeID() &&
+            CFStringGetCString(name, utf8, sizeof utf8, kCFStringEncodingUTF8) && utf8[0] && !std::strchr(utf8, '/'))
+            return utf8;
+    }
+#endif
+    return "";
+}
+
+std::filesystem::path default_folder() {
     std::filesystem::path dir;
-    if (char *pref = SDL_GetPrefPath(nullptr, "runtime")) {
+    const std::string app = app_name();
+    if (char *pref = SDL_GetPrefPath(nullptr, app.empty() ? "runtime" : app.c_str())) {
         dir = path_of(pref);
         SDL_free(pref);
     }
-    return dir / "config.toml";
+    return dir;
+}
+
+std::filesystem::path default_path() {
+    return default_folder() / "config.toml";
 }
 
 namespace {

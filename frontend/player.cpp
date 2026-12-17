@@ -266,6 +266,12 @@ void read_settings(int argc, char **argv, Settings &settings, std::filesystem::p
     if (positional.size() >= 6) {
         settings.game = {positional[0], positional[1], positional[2], positional[3], positional[4], positional[5]};
     }
+#if defined(__APPLE__)
+    // an app with no saves folder chosen: saves/ in its own folder in
+    // Application Support, not the settings' default nor another program's
+    if (settings.game.user.empty() && !frontend::app_name().empty())
+        settings.game.user = frontend::utf8(frontend::default_folder() / "saves");
+#endif
 }
 
 // the overlay (Dear ImGui) on the presenter's device
